@@ -8,6 +8,7 @@ import { Pen, type PenSettings, type Tool } from "./pen.ts";
 import type { PreviewReply, PreviewRequest } from "./preview.ts";
 import { questionRow, Questions } from "./questions.ts";
 import { onNavigation, readPosition, type RevealApi, samePosition } from "./reveal.ts";
+import { SlideStrip } from "./strip.ts";
 import { addStyles } from "./style.ts";
 import { audienceText, questionScreen } from "./viewer.ts";
 
@@ -293,6 +294,7 @@ export function startControls(reveal: RevealApi, slug: string): void {
   );
   document.body.append(bar, panel, frozenLabel);
   reveal.layout();
+  new SlideStrip(reveal, slug, () => overlay.allItems());
 
   // Timer. Restarting belongs to the tab: a reload keeps it, a new tab starts over.
 

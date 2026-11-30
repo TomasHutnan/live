@@ -79,6 +79,9 @@ export class DeckFiles {
       throw new UploadError(`This PDF could not be read: ${(error as Error).message}`);
     }
     if (info.pages === 0) throw new UploadError("This PDF has no pages.");
+    // The same PDF may have arrived again while this one was being read.
+    const known = this.store.deckByHash(hash);
+    if (known) return { deck: known, existing: true, warnings: [] };
     const title = info.title ?? filename.replace(/\.pdf$/i, "");
     const html = pdfDeckHtml(bytes, info, title, this.pdf());
     const deck = this.save(html, Buffer.from(html), title, filename, hash);

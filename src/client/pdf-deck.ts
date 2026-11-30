@@ -27,11 +27,15 @@ GlobalWorkerOptions.workerPort = new Worker(workerUrl);
 const loading = getDocument({ data: readBytes(), useWasm: false, useWorkerFetch: false }).promise;
 
 interface Drawn {
-  canvas: HTMLCanvasElement;
+  canvas?: HTMLCanvasElement;
   /** Device pixels across the canvas, to know when a resize needs a sharper copy. */
   pixels: number;
   task?: RenderTask;
+  busy: boolean;
+  /** A sharper copy was wanted while one was being drawn. */
+  again: boolean;
 }
+/** Pages drawn or being drawn. Leaving this map is how a drop cancels a draw. */
 const drawn = new Map<HTMLElement, Drawn>();
 
 /** Device pixels the slide takes up across the screen now. */
@@ -40,41 +44,64 @@ function wantedWidth(): number {
   return Math.ceil((width as number) * reveal.getScale() * Math.min(window.devicePixelRatio || 1, 3));
 }
 
+/** Frees a canvas's pixels at once: Safari keeps them until collection otherwise. */
+function release(canvas: HTMLCanvasElement | undefined): void {
+  if (!canvas) return;
+  canvas.width = canvas.height = 0;
+  canvas.remove();
+}
+
 async function draw(doc: PDFDocumentProxy, section: HTMLElement): Promise<void> {
   const want = wantedWidth();
-  const known = drawn.get(section);
-  if (known && (known.task || known.pixels >= want)) return;
-
-  const page = await doc.getPage(Number(section.dataset.livePage));
-  const base = page.getViewport({ scale: 1 });
-  const { width, height } = reveal.getConfig() as { width: number; height: number };
-  // The page fits the slide box, as object-fit: contain will show it.
-  const fit = Math.min(width / base.width, height / base.height);
-  let scale = (want / width) * fit;
-  const area = base.width * base.height * scale * scale;
-  if (area > MAX_PIXELS) scale *= Math.sqrt(MAX_PIXELS / area);
-  const viewport = page.getViewport({ scale });
-
-  const canvas = known?.canvas ?? document.createElement("canvas");
-  const entry: Drawn = { canvas, pixels: want };
-  drawn.set(section, entry);
-  // Draw off to the side, then swap, so a sharper copy never flashes blank.
-  const target = known ? document.createElement("canvas") : canvas;
-  target.width = Math.floor(viewport.width);
-  target.height = Math.floor(viewport.height);
-  if (!known) section.append(canvas);
-  entry.task = page.render({ canvas: target, viewport });
-  try {
-    await entry.task.promise;
-  } catch {
-    if (drawn.get(section) === entry) drawn.delete(section);
+  let entry = drawn.get(section);
+  if (entry?.busy) {
+    entry.again ||= entry.pixels < want;
     return;
   }
-  entry.task = undefined;
-  if (drawn.get(section) !== entry) return; // Dropped while drawing.
-  if (target !== canvas) {
-    section.replaceChild(target, canvas);
+  if (entry && entry.pixels >= want) return;
+  if (!entry) {
+    entry = { pixels: 0, busy: false, again: false };
+    drawn.set(section, entry);
+  }
+  entry.busy = true;
+  // Always a new canvas, swapped in when done, so a sharper copy never flashes blank.
+  let target: HTMLCanvasElement | undefined;
+  try {
+    const page = await doc.getPage(Number(section.dataset.livePage));
+    if (drawn.get(section) !== entry) return;
+    const base = page.getViewport({ scale: 1 });
+    const { width, height } = reveal.getConfig() as { width: number; height: number };
+    // The page fits the slide box, as object-fit: contain will show it.
+    const fit = Math.min(width / base.width, height / base.height);
+    let scale = (want / width) * fit;
+    const area = base.width * base.height * scale * scale;
+    if (area > MAX_PIXELS) scale *= Math.sqrt(MAX_PIXELS / area);
+    const viewport = page.getViewport({ scale });
+    target = document.createElement("canvas");
+    target.width = Math.floor(viewport.width);
+    target.height = Math.floor(viewport.height);
+    entry.task = page.render({ canvas: target, viewport });
+    await entry.task.promise;
+    if (drawn.get(section) !== entry) return;
+    if (entry.canvas) {
+      section.replaceChild(target, entry.canvas);
+      release(entry.canvas);
+    } else {
+      section.append(target);
+    }
     entry.canvas = target;
+    entry.pixels = want;
+    target = undefined;
+  } catch {
+    // Cancelled by a drop, or a page pdf.js can't draw: the slide stays as it was.
+  } finally {
+    release(target);
+    entry.busy = false;
+    entry.task = undefined;
+    if (entry.again && drawn.get(section) === entry) {
+      entry.again = false;
+      void draw(doc, section);
+    }
   }
 }
 
@@ -83,9 +110,7 @@ function drop(section: HTMLElement): void {
   if (!entry) return;
   drawn.delete(section);
   entry.task?.cancel();
-  // Releases the pixels at once: Safari keeps them until collection otherwise.
-  entry.canvas.width = entry.canvas.height = 0;
-  entry.canvas.remove();
+  release(entry.canvas);
 }
 
 function update(doc: PDFDocumentProxy): void {

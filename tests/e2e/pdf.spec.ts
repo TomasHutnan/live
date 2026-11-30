@@ -70,3 +70,24 @@ test("a PDF that isn't one is refused, and the same PDF twice is one deck", asyn
   const second = await server.upload(bytes, "again.pdf");
   expect(second.id).toBe(first.id);
 });
+
+test("only pages near the current one keep a canvas, one each", async ({ browser, server }) => {
+  const colours = Array.from({ length: 8 }, (_, i): [number, number, number] => [i % 2, 0, 1 - (i % 2)]);
+  const deck = await server.upload(makePdf(colours), "long.pdf");
+  const slug = nextSlug();
+  await server.createSession(slug, deck.id);
+  const viewer = await (await browser.newContext()).newPage();
+  await viewer.goto(`${server.url}/${slug}`);
+  await connected(viewer);
+  const canvases = () =>
+    viewer.evaluate(() => window.Reveal.getSlides().map((s) => s.querySelectorAll("canvas").length));
+  await expect.poll(canvases).toEqual([1, 1, 1, 0, 0, 0, 0, 0]);
+  // Browsing jumps far, quickly: nothing is left behind or drawn twice.
+  await viewer.locator(".live-browse").click();
+  await viewer.evaluate(() => {
+    for (let i = 0; i < 8; i++) window.Reveal.slide(i);
+    window.Reveal.slide(7);
+  });
+  await expect.poll(canvases).toEqual([0, 0, 0, 0, 0, 1, 1, 1]);
+  await expect.poll(() => pageColour(viewer)).toEqual([1, 0, 0]);
+});

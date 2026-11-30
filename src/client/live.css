@@ -280,6 +280,7 @@ html.live-controls .reveal {
   touch-action: manipulation;
 }
 .live-bar button { position: relative; }
+.live-bar button[hidden] { display: none; }
 .live-bar button:disabled { opacity: .35; cursor: default; }
 .live-bar button[aria-pressed="true"] { background: #e3ecfa; border-color: #1f5fbf; }
 .live-bar svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

@@ -29,13 +29,14 @@ await build({
   logLevel: "warning",
 });
 
-// PDF decks: the server wraps these into each deck made from a PDF.
+// PDF decks. The renderer and the pdf.js worker are assets, so a change reaches
+// decks already uploaded; the server also embeds a copy in each one for the export.
 await build({
   entryPoints: {
     "pdf-deck": "src/client/pdf-deck.ts",
     "pdf.worker": "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
   },
-  outdir: "dist/pdf",
+  outdir: "dist/public",
   bundle: true,
   minify: true,
   format: "iife",

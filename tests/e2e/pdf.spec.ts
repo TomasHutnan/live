@@ -26,8 +26,22 @@ test("a PDF becomes a deck with one slide per page, followed and drawn on like a
 
   const presenter = await presenterContext(browser);
   const controls = await presenter.newPage();
+  // The renderer comes from the server, so fixes reach decks already uploaded.
+  const renderer = controls.waitForRequest((r) => r.url().endsWith("/assets/pdf-deck.js"));
   await controls.goto(`${server.url}/controls/${slug}`);
   await connected(controls);
+  await renderer;
+
+  // The slide strip shows each page.
+  await controls.getByRole("button", { name: "Slides", exact: true }).click();
+  const thumbColour = (i: number) =>
+    controls.locator(`.live-strip-tile[data-index="${i}"] canvas`).evaluate((canvas: HTMLCanvasElement) => {
+      const [r, g, b] = canvas.getContext("2d")!.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
+      return [Math.round(r! / 255), Math.round(g! / 255), Math.round(b! / 255)];
+    });
+  await expect.poll(() => thumbColour(1)).toEqual([0, 1, 0]);
+  await expect.poll(() => thumbColour(2)).toEqual([0, 0, 1]);
+  await controls.getByRole("button", { name: "Slides", exact: true }).click();
   const viewer = await (await browser.newContext()).newPage();
   await viewer.goto(`${server.url}/${slug}`);
   await connected(viewer);

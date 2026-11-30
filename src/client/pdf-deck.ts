@@ -2,6 +2,7 @@
 // one page; pdf.js draws the pages near the current one onto canvases and
 // drops the rest, because a phone can't hold a canvas for every page.
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
+import "./deck-bridge.ts";
 import { type RevealApi, whenReady } from "./reveal.ts";
 
 /** Pages kept drawn on each side of the current one. */
@@ -22,8 +23,14 @@ function readBytes(): Uint8Array {
   return bytes;
 }
 
-const workerUrl = URL.createObjectURL(new Blob([readJson("live-pdf-worker")], { type: "text/javascript" }));
-GlobalWorkerOptions.workerPort = new Worker(workerUrl);
+// Loaded from the server, the worker comes from there too, so the two versions
+// always match. The copy inside the deck brings its own.
+const fromServer = !!(document.currentScript as HTMLScriptElement | null)?.src;
+GlobalWorkerOptions.workerPort = new Worker(
+  fromServer
+    ? "/assets/pdf.worker.js"
+    : URL.createObjectURL(new Blob([readJson("live-pdf-worker")], { type: "text/javascript" })),
+);
 const loading = getDocument({ data: readBytes(), useWasm: false, useWorkerFetch: false }).promise;
 
 interface Drawn {
@@ -121,6 +128,21 @@ function update(doc: PDFDocumentProxy): void {
     else drop(section);
   });
 }
+
+// Thumbnails for the controls' slide strip. Small enough to keep: about 60 KB each.
+window.liveDeck = {
+  async thumbnail(section, width) {
+    const doc = await loading;
+    const page = await doc.getPage(Number(section.dataset.livePage));
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: width / base.width });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    await page.render({ canvas, viewport }).promise;
+    return canvas;
+  },
+};
 
 whenReady(reveal, () => {
   void loading.then((doc) => {

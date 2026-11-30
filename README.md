@@ -95,7 +95,8 @@ the deck.
 A PDF works too, one page to a slide. The server wraps it in a self-contained reveal.js page that
 draws the pages with pdf.js, so presenting, ink and the export work as for any deck. Beamer
 overlays are separate pages there, so ink drawn on one step stays on that page. The wrapper adds
-about 2 MB to each PDF deck.
+about 2 MB to each PDF deck. It loads its page renderer from `/assets`, so renderer fixes reach PDF
+decks already uploaded. An export, opened offline, falls back to the copy inside it.
 
 ## Presenting
 
@@ -119,6 +120,16 @@ sessions on several codes.
 5. **Export** on the dashboard downloads `<code>-<date>-annotated.html` as often as you like.
 6. After the seminar, **Deactivate** the session. It keeps everything, and **Activate** brings it back
    where you left it, which also deactivates what the code showed before.
+
+More on the controls:
+
+- **Slides**, the faint handle at the bottom of the deck, unfolds a strip with a thumbnail of every
+  slide. Flick it sideways, point at or press a slide to see it larger, and tap to jump there. PDF
+  thumbnails are the real pages. HTML thumbnails are scaled copies of the slides with every step shown,
+  which can miss canvases, videos and embedded frames, so the title stays under them.
+- **Freeze** (❄) keeps the audience on its slide while you look ahead or back. A red border says it's
+  on, and pressing it again brings you back to where the audience is.
+- **Full screen**, at the far right, hides the browser's own bars, for the most drawing room on a tablet.
 
 Ink belongs to the slide and step it was drawn on: it hides when you step back past that step
 and returns when you step forward. A drop in Wi-Fi loses nothing. Ink and moves made offline

@@ -66,3 +66,24 @@ test("after a tap on a tile, Space still moves the deck on", async ({ browser, s
   await expect.poll(() => position(controls)).not.toEqual(jumped);
   await context.close();
 });
+
+test("tiles show a small copy of their slide, drawn as they come near", async ({ browser, server, deckSlug }) => {
+  const controls = await (await presenterContext(browser)).newPage();
+  await controls.goto(`${server.url}/controls/${deckSlug}`);
+  await ready(controls);
+  await controls.getByRole("button", { name: "Slides", exact: true }).click();
+  const tile = (i: number) => controls.locator(`.live-strip-tile[data-index="${i}"]`);
+  await expect(tile(1).locator(".live-thumb-deck section")).toHaveCount(1);
+  // The copy is that slide, with its steps shown, and nothing in it is live.
+  const heading = await controls.evaluate(() => window.Reveal.getSlides()[1]!.querySelector("h2")!.textContent);
+  await expect(tile(1).locator(".live-thumb-deck h2")).toHaveText(heading!);
+  expect(await tile(1).locator(".live-thumb-deck .fragment:not(.visible), .live-thumb-deck iframe").count()).toBe(0);
+  // Far tiles wait until they scroll near.
+  const last = (await controls.evaluate(() => window.Reveal.getTotalSlides())) - 1;
+  await expect(tile(last).locator(".live-thumb-deck")).toHaveCount(0);
+  await tile(last).scrollIntoViewIfNeeded();
+  await expect(tile(last).locator(".live-thumb-deck section")).toHaveCount(1);
+  // The deck itself still has its own size and place.
+  const box = await controls.locator(".reveal").first().boundingBox();
+  expect(box!.y).toBeGreaterThan(40);
+});

@@ -1,4 +1,5 @@
 import type { Item } from "../shared/protocol.ts";
+import "./deck-bridge.ts";
 import type { PreviewReply, PreviewRequest } from "./preview.ts";
 import { onNavigation, type RevealApi } from "./reveal.ts";
 
@@ -8,7 +9,66 @@ const ALL_STEPS = 1000;
 interface Tile {
   h: number;
   v: number;
+  section: HTMLElement;
   node: HTMLButtonElement;
+  thumb: HTMLElement;
+  drawn: boolean;
+}
+
+/** Media that would load or play in a copy. */
+const LIVE_MEDIA = "iframe, video, audio, object, embed, script";
+/** Reveal's passing states, which a copy must not keep. */
+const PASSING_STATES = new Set(["overview", "paused", "focused", "no-transition", "overview-deactivating"]);
+/** A deck made from a PDF, whose thumbnails come from its renderer. */
+const isPdfDeck = () => document.getElementById("live-pdf-data") !== null;
+const RENDERER_WAIT_MS = 400;
+/** Time since the page opened after which a missing renderer counts as failed. */
+const RENDERER_GIVE_UP_MS = 30_000;
+
+/**
+ * A copy of an HTML slide, scaled down into a box `width` pixels across, inside
+ * its own reveal element so the deck's styles reach it. It shows every step.
+ * Best effort: canvases come out empty and media is left out.
+ */
+function slideCopy(reveal: RevealApi, section: HTMLElement, width: number): HTMLElement {
+  const config = reveal.getConfig();
+  const computed = reveal.getComputedSlideSize();
+  const w = typeof config.width === "number" ? config.width : computed.width;
+  const h = typeof config.height === "number" ? config.height : computed.height;
+  const scale = width / w;
+
+  const copy = section.cloneNode(true) as HTMLElement;
+  copy.hidden = false;
+  copy.removeAttribute("aria-hidden");
+  copy.style.display = "block";
+  copy.classList.remove("past", "future", "stack");
+  copy.classList.add("present");
+  for (const nested of copy.querySelectorAll(":scope > section")) nested.remove();
+  for (const step of copy.querySelectorAll(".fragment")) step.classList.add("visible");
+  for (const node of copy.querySelectorAll(LIVE_MEDIA)) node.remove();
+  // A copied radio button would share its group with the real one, and uncheck it.
+  // Ids stay: the copies come later in the page, so lookups still find the real
+  // elements, and MathJax's SVG refers to its own shapes by id.
+  for (const node of copy.querySelectorAll("[name]")) node.removeAttribute("name");
+  // Reveal loads these only near the current slide.
+  for (const node of copy.querySelectorAll("[data-src]")) {
+    if (!node.getAttribute("src")) node.setAttribute("src", node.getAttribute("data-src")!);
+  }
+
+  const slides = document.createElement("div");
+  slides.className = "slides";
+  slides.style.cssText =
+    `position:absolute;inset:0 auto auto 0;margin:0;width:${w}px;height:${h}px;` +
+    `transform:scale(${scale});transform-origin:0 0;`;
+  slides.append(copy);
+  const deck = document.createElement("div");
+  const classes = [...reveal.getRevealElement().classList].filter((name) => !PASSING_STATES.has(name));
+  deck.className = [...classes, "live-thumb-deck"].join(" ");
+  deck.style.cssText = `position:relative;width:${width}px;height:${Math.round(h * scale)}px;`;
+  deck.setAttribute("aria-hidden", "true");
+  deck.inert = true;
+  deck.append(slides);
+  return deck;
 }
 
 /** The slide's own heading, which is how the presenter recognises it. */
@@ -38,6 +98,11 @@ export class SlideStrip {
   private frame?: HTMLIFrameElement;
   private frameReady = false;
   private tiles: Tile[] = [];
+  /** Draws thumbnails as their tiles scroll near, not all at once. */
+  private readonly watcher = new IntersectionObserver((entries) => this.onVisible(entries), {
+    root: this.list,
+    rootMargin: "0px 400px",
+  });
   private pointed?: Tile;
   /** Where a touch started, to tell a tap from a flick. */
   private press?: { id: number; x: number; y: number; tile: Tile };
@@ -136,7 +201,7 @@ export class SlideStrip {
       this.point(undefined);
       return;
     }
-    this.build();
+    if (!this.tiles.length) this.build(); // The slides never change, so neither do the tiles.
     this.ensureFrame();
     this.markCurrent();
   }
@@ -151,17 +216,76 @@ export class SlideStrip {
       node.className = v > 0 ? "live-strip-tile live-strip-vertical" : "live-strip-tile";
       node.setAttribute("role", "option");
       node.dataset.index = String(index);
+      const thumb = document.createElement("span");
+      thumb.className = "live-strip-thumb";
       const number = document.createElement("span");
       number.className = "live-strip-number";
       number.textContent = String(index + 1);
+      thumb.append(number);
       const title = document.createElement("span");
       title.className = "live-strip-title";
       title.textContent = slideTitle(section);
-      node.append(number, title);
+      node.append(thumb, title);
       node.title = title.textContent ? `${index + 1}. ${title.textContent}` : `Slide ${index + 1}`;
-      return { h, v, node };
+      return { h, v, section, node, thumb, drawn: false };
     });
+    const { width, height } = this.reveal.getComputedSlideSize();
+    this.list.style.setProperty("--live-thumb-ratio", `${width} / ${height}`);
+    // Tall enough for a 140 px wide thumbnail in the deck's shape, a title line if
+    // any slide has one (a PDF has none), and the padding.
+    const titled = this.tiles.some((tile) => tile.node.querySelector(".live-strip-title")!.textContent);
+    this.root.style.setProperty("--live-strip", `${Math.ceil((140 * height) / width) + (titled ? 52 : 33)}px`);
+    this.watcher.disconnect();
     this.list.replaceChildren(...this.tiles.map((tile) => tile.node));
+    for (const tile of this.tiles) this.watcher.observe(tile.node);
+  }
+
+  private onVisible(entries: IntersectionObserverEntry[]): void {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const tile = this.tileAt(entry.target);
+      if (tile) void this.draw(tile);
+    }
+  }
+
+  private async draw(tile: Tile): Promise<void> {
+    if (tile.drawn) return;
+    // A PDF deck's renderer loads after the deck itself. Until it's there, wait,
+    // rather than copying the empty page.
+    if (isPdfDeck() && !window.liveDeck) {
+      // A renderer that never comes leaves the number and title, not a copy.
+      if (performance.now() < RENDERER_GIVE_UP_MS) setTimeout(() => void this.draw(tile), RENDERER_WAIT_MS);
+      return;
+    }
+    tile.drawn = true;
+    this.watcher.unobserve(tile.node);
+    const width = tile.thumb.clientWidth || 136;
+    let picture: HTMLElement | undefined;
+    try {
+      picture = window.liveDeck
+        ? await this.pageImage(tile.section, Math.ceil(width * Math.min(window.devicePixelRatio || 1, 2)))
+        : slideCopy(this.reveal, tile.section, width);
+    } catch {
+      // Number and title still say which slide it is.
+    }
+    if (picture) tile.thumb.prepend(picture);
+  }
+
+  /**
+   * A PDF page as a compressed image rather than a canvas: a canvas holds its
+   * pixels for good, and Safari caps the total. The browser may drop a decoded
+   * image's pixels and decode it again when needed.
+   */
+  private async pageImage(section: HTMLElement, width: number): Promise<HTMLElement | undefined> {
+    const canvas = await window.liveDeck!.thumbnail(section, width);
+    if (!canvas) return undefined;
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    canvas.width = canvas.height = 0;
+    if (!blob) return undefined;
+    const image = document.createElement("img");
+    image.alt = "";
+    image.src = URL.createObjectURL(blob);
+    return image;
   }
 
   private ensureFrame(): void {

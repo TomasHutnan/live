@@ -65,6 +65,8 @@ docker run --rm --network host --ipc=host -v "$PWD":/work -w /work -e LIVE_E2E_W
 | Injection, export assembly, deck inspection | `src/server/inject.ts` |
 | PDF upload: inspection and the reveal.js wrapper | `src/server/pdf.ts` |
 | Drawing PDF pages inside that wrapper | `src/client/pdf-deck.ts` |
+| What a deck's own code offers the live client (PDF thumbnails) | `src/client/deck-bridge.ts` |
+| Slide strip, thumbnails | `src/client/strip.ts` |
 | Env vars | `src/server/config.ts` |
 | Schema changes | new `migrations/NNN_name.sql`, applied at startup |
 | Wire types, validators, close codes | `src/shared/protocol.ts` |
@@ -131,7 +133,10 @@ docker run --rm --network host --ipc=host -v "$PWD":/work -w /work -e LIVE_E2E_W
 ## Caveats
 
 - Stored decks hold `CLIENT_TAG`, so changing it doesn't affect decks already uploaded. Client code
-  changes reach them through `/assets/live-client.js`.
+  changes reach them through `/assets/live-client.js`. PDF wrappers likewise load
+  `/assets/pdf-deck.js` and `/assets/pdf.worker.js`, keeping an embedded copy only for the offline export.
+- Strip thumbnails of HTML slides are clones inside a second `.reveal` element. Controls rules that
+  target `.reveal` must exclude `.live-thumb-deck`.
 - `compose.vps.yaml` holds only `${VAR}` placeholders, and real values stay in `.env` on the VPS.
 - Compose expands `$`. In `.env` use the single-quoted line. In an `environment:` list use doubled `$$`
   and no quotes. A wrong form gives a plain 401. `read -rs` plus `argon2.verify` inside the container

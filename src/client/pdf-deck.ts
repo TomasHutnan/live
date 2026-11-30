@@ -2,6 +2,7 @@
 // one page; pdf.js draws the pages near the current one onto canvases and
 // drops the rest, because a phone can't hold a canvas for every page.
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
+import "./deck-bridge.ts";
 import { type RevealApi, whenReady } from "./reveal.ts";
 
 /** Pages kept drawn on each side of the current one. */
@@ -22,8 +23,14 @@ function readBytes(): Uint8Array {
   return bytes;
 }
 
-const workerUrl = URL.createObjectURL(new Blob([readJson("live-pdf-worker")], { type: "text/javascript" }));
-GlobalWorkerOptions.workerPort = new Worker(workerUrl);
+// Loaded from the server, the worker comes from there too, so the two versions
+// always match. The copy inside the deck brings its own.
+const fromServer = !!(document.currentScript as HTMLScriptElement | null)?.src;
+GlobalWorkerOptions.workerPort = new Worker(
+  fromServer
+    ? "/assets/pdf.worker.js"
+    : URL.createObjectURL(new Blob([readJson("live-pdf-worker")], { type: "text/javascript" })),
+);
 const loading = getDocument({ data: readBytes(), useWasm: false, useWorkerFetch: false }).promise;
 
 interface Drawn {
@@ -121,6 +128,38 @@ function update(doc: PDFDocumentProxy): void {
     else drop(section);
   });
 }
+
+/** Thumbnails are drawn one at a time, so a fast flick doesn't start dozens at once. */
+let thumbnails: Promise<unknown> = Promise.resolve();
+/** Even a very tall page stays a small picture. */
+const MAX_THUMB_PIXELS = 512 * 512;
+
+// Thumbnails for the controls' slide strip, which keeps them as images.
+window.liveDeck = {
+  thumbnail(section, width) {
+    const next = thumbnails.then(async () => {
+      const doc = await loading;
+      const page = await doc.getPage(Number(section.dataset.livePage));
+      const base = page.getViewport({ scale: 1 });
+      let scale = width / base.width;
+      const area = base.width * base.height * scale * scale;
+      if (area > MAX_THUMB_PIXELS) scale *= Math.sqrt(MAX_THUMB_PIXELS / area);
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      try {
+        await page.render({ canvas, viewport }).promise;
+      } catch (error) {
+        canvas.width = canvas.height = 0;
+        throw error;
+      }
+      return canvas;
+    });
+    thumbnails = next.catch(() => {});
+    return next;
+  },
+};
 
 whenReady(reveal, () => {
   void loading.then((doc) => {

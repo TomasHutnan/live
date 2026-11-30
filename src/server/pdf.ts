@@ -23,14 +23,14 @@ export interface PdfInfo {
 
 export const isPdf = (bytes: Buffer) => bytes.subarray(0, 5).toString("latin1") === "%PDF-";
 
-/** Files the build puts in dist/pdf. Read on first use, since most decks are HTML. */
+/** Files the build puts in dist/pdf and dist/public. Read on first use, since most decks are HTML. */
 let cached: PdfAssets | undefined;
 export function pdfAssets(dir = join(dirname(fileURLToPath(import.meta.url)), "pdf")): PdfAssets {
   cached ??= {
     reveal: readFileSync(join(dir, "reveal.js"), "utf8"),
     revealCss: readFileSync(join(dir, "reveal.css"), "utf8"),
-    runtime: readFileSync(join(dir, "pdf-deck.js"), "utf8"),
-    worker: readFileSync(join(dir, "pdf.worker.js"), "utf8"),
+    runtime: readFileSync(join(dir, "..", "public", "pdf-deck.js"), "utf8"),
+    worker: readFileSync(join(dir, "..", "public", "pdf.worker.js"), "utf8"),
   };
   return cached;
 }
@@ -110,8 +110,15 @@ ${sections}
     document.head.appendChild(script);
   }
   run("live-pdf-reveal");
-  run("live-pdf-runtime");
   Reveal.initialize(${jsonForScript(config)});
+  // The server's renderer, so fixes reach this deck. Offline, as an export, the copy inside it.
+  var renderer = document.createElement("script");
+  renderer.src = "/assets/pdf-deck.js";
+  // Also when something answered but it wasn't the renderer, as on a host that
+  // sends a page for every address.
+  renderer.onerror = function () { run("live-pdf-runtime"); };
+  renderer.onload = function () { if (!window.liveDeck) run("live-pdf-runtime"); };
+  document.head.appendChild(renderer);
 })();
 </script>
 </body>

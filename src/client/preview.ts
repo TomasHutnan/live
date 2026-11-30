@@ -6,6 +6,8 @@ export interface PreviewRequest {
   live: "preview";
   position: Position;
   items: Item[];
+  /** False shows the position itself. By default the frame shows the step after it. */
+  advance?: boolean;
 }
 
 export interface PreviewReply {
@@ -29,7 +31,7 @@ export function startPreview(reveal: RevealApi): void {
     if (request?.live !== "preview") return;
     const { h, v, f } = request.position;
     reveal.slide(h, v, f);
-    reveal.next();
+    if (request.advance !== false) reveal.next();
     overlay.setItems(request.items);
     const reply: PreviewReply = { live: "preview-shown", atEnd: samePosition(readPosition(reveal), request.position) };
     parentWindow.postMessage(reply, location.origin);

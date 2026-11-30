@@ -1,4 +1,4 @@
-import { connected as ready, expect, position, presenterContext, test } from "./harness.ts";
+import { connected as ready, expect, presenterContext, test } from "./harness.ts";
 
 test("the controls' full-screen button fills the screen and keeps the toolbar", async ({ browser, server, deckSlug }) => {
   const context = await presenterContext(browser);

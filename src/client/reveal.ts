@@ -5,6 +5,8 @@ export interface RevealApi {
   isReady(): boolean;
   on(event: string, handler: (event: Event) => void): void;
   getIndices(): { h: number; v: number; f?: number };
+  /** With a slide, v is missing unless that slide is in a vertical stack. */
+  getIndices(slide: HTMLElement): { h: number; v?: number; f?: number };
   getConfig(): { width: number | string; height: number | string; margin: number; [key: string]: unknown };
   getComputedSlideSize(): { width: number; height: number };
   getRevealElement(): HTMLElement;

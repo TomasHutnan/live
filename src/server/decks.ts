@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLIENT_TAG, deckTitle, hasRevealInitialize, insertBeforeBodyEnd, relativeReferences } from "./inject.ts";
+import { inspectPdf, isPdf, type PdfAssets, pdfAssets, pdfDeckHtml } from "./pdf.ts";
 import type { Deck, Store } from "./store.ts";
 
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -20,6 +21,7 @@ export class DeckFiles {
   constructor(
     private readonly dir: string,
     private readonly store: Store,
+    private readonly pdf: () => PdfAssets = pdfAssets,
   ) {
     mkdirSync(dir, { recursive: true });
   }
@@ -38,11 +40,20 @@ export class DeckFiles {
     renameSync(temp, path);
   }
 
-  ingest(bytes: Buffer, filename: string): UploadResult {
+  async ingest(bytes: Buffer, filename: string): Promise<UploadResult> {
+    // Identical bytes are the same deck, a PDF included: its wrapper is made once.
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    if (isPdf(bytes)) {
+      const known = this.store.deckByHash(hash);
+      if (known) return { deck: known, existing: true, warnings: [] };
+      return this.ingestPdf(bytes, filename, hash);
+    }
+
     const html = bytes.toString("utf8");
     if (!hasRevealInitialize(html)) {
       throw new UploadError(
-        "This file has no Reveal.initialize call, so it is not a reveal.js deck. Upload the HTML that Quarto built.",
+        "This file is neither a PDF nor a reveal.js deck (it has no Reveal.initialize call). " +
+          "Upload a PDF or the HTML that Quarto built.",
       );
     }
     const relative = relativeReferences(html);
@@ -53,22 +64,33 @@ export class DeckFiles {
         ]
       : [];
 
-    const hash = createHash("sha256").update(bytes).digest("hex");
     const known = this.store.deckByHash(hash);
     if (known) return { deck: known, existing: true, warnings };
+    const deck = this.save(html, bytes, deckTitle(html) ?? filename.replace(/\.html?$/i, ""), filename, hash);
+    return { deck, existing: false, warnings };
+  }
 
-    const deck: Deck = {
-      id: randomUUID(),
-      title: deckTitle(html) ?? filename.replace(/\.html?$/i, ""),
-      filename,
-      hash,
-      size: bytes.length,
-      uploadedAt: Date.now(),
-    };
-    this.writeAtomic(this.originalPath(deck), bytes);
+  /** One page, one slide. The PDF is wrapped in a reveal.js deck and stored as that. */
+  private async ingestPdf(bytes: Buffer, filename: string, hash: string): Promise<UploadResult> {
+    let info;
+    try {
+      info = await inspectPdf(bytes);
+    } catch (error) {
+      throw new UploadError(`This PDF could not be read: ${(error as Error).message}`);
+    }
+    if (info.pages === 0) throw new UploadError("This PDF has no pages.");
+    const title = info.title ?? filename.replace(/\.pdf$/i, "");
+    const html = pdfDeckHtml(bytes, info, title, this.pdf());
+    const deck = this.save(html, Buffer.from(html), title, filename, hash);
+    return { deck, existing: false, warnings: [] };
+  }
+
+  private save(html: string, original: Buffer, title: string, filename: string, hash: string): Deck {
+    const deck: Deck = { id: randomUUID(), title, filename, hash, size: original.length, uploadedAt: Date.now() };
+    this.writeAtomic(this.originalPath(deck), original);
     this.writeAtomic(this.servedPath(deck), insertBeforeBodyEnd(html, CLIENT_TAG));
     this.store.insertDeck(deck);
-    return { deck, existing: false, warnings };
+    return deck;
   }
 
   remove(deck: Deck): void {

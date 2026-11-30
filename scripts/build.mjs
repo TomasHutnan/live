@@ -1,4 +1,5 @@
 // Bundles the server and the browser code. Everything lands in dist/.
+import { copyFileSync, mkdirSync } from "node:fs";
 import { build } from "esbuild";
 
 await build({
@@ -27,3 +28,20 @@ await build({
   loader: { ".css": "text" },
   logLevel: "warning",
 });
+
+// PDF decks: the server wraps these into each deck made from a PDF.
+await build({
+  entryPoints: {
+    "pdf-deck": "src/client/pdf-deck.ts",
+    "pdf.worker": "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+  },
+  outdir: "dist/pdf",
+  bundle: true,
+  minify: true,
+  format: "iife",
+  target: ["es2021", "safari15"],
+  logLevel: "error",
+});
+mkdirSync("dist/pdf", { recursive: true });
+copyFileSync("node_modules/reveal.js/dist/reveal.js", "dist/pdf/reveal.js");
+copyFileSync("node_modules/reveal.js/dist/reveal.css", "dist/pdf/reveal.css");

@@ -63,6 +63,8 @@ docker run --rm --network host --ipc=host -v "$PWD":/work -w /work -e LIVE_E2E_W
 | Basic auth, login rate limit | `src/server/auth.ts` |
 | Upload and deck files | `src/server/decks.ts` |
 | Injection, export assembly, deck inspection | `src/server/inject.ts` |
+| PDF upload: inspection and the reveal.js wrapper | `src/server/pdf.ts` |
+| Drawing PDF pages inside that wrapper | `src/client/pdf-deck.ts` |
 | Env vars | `src/server/config.ts` |
 | Schema changes | new `migrations/NNN_name.sql`, applied at startup |
 | Wire types, validators, close codes | `src/shared/protocol.ts` |
@@ -82,6 +84,7 @@ docker run --rm --network host --ipc=host -v "$PWD":/work -w /work -e LIVE_E2E_W
 | Styles | `src/client/live.css`, `src/client/dashboard.css` |
 | Test helpers, `ownServer`, cuttable `Proxy` | `tests/e2e/harness.ts` |
 | Real fixture deck, 5 MB, never read it whole | `tests/fixtures/pb016-cv05.html` |
+| Small generated PDFs for tests | `tests/support/pdf.ts` |
 | Publishing the image | `.github/workflows/image.yml` |
 | Local compose | `compose.yaml` |
 | Production compose, values from `.env` | `compose.vps.yaml` |

@@ -157,7 +157,7 @@ export async function buildApp(config: Config, db: Database.Database): Promise<F
       throw error;
     }
     try {
-      const result = files.ingest(bytes, filename);
+      const result = await files.ingest(bytes, filename);
       return reply.code(result.existing ? 200 : 201).send(result);
     } catch (error) {
       if (error instanceof UploadError) return reply.code(422).send({ error: error.message });

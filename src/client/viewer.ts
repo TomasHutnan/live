@@ -50,7 +50,10 @@ const STRINGS = {
   },
 };
 
-export const audienceText = () => (document.documentElement.lang.startsWith("sk") ? STRINGS.sk : STRINGS.en);
+// A deck without a language, one made from a PDF for example, follows the browser.
+// Czech readers get Slovak, as on the homepage.
+export const audienceText = () =>
+  /^(sk|cs)\b/i.test(document.documentElement.lang || navigator.language) ? STRINGS.sk : STRINGS.en;
 
 export const questionScreen = (reveal: RevealApi) => {
   const text = audienceText();

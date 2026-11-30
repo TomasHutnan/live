@@ -76,7 +76,7 @@ const codesBox = el("div");
 const decksBox = el("div");
 const notice = el("p", { class: "notice" });
 const deckSelect = el("select", { name: "deck", required: true });
-const fileInput = el("input", { type: "file", accept: ".html,.htm,text/html" });
+const fileInput = el("input", { type: "file", accept: ".html,.htm,text/html,.pdf,application/pdf" });
 const codeList = el("datalist", { id: "codes" });
 const codeInput = el("input", {
   type: "text",
@@ -102,7 +102,7 @@ function suggestFromDeck(): void {
   if (!deck) return;
   if (!codeInput.value) {
     const taken = new Set(state.codes.map((c) => c.slug));
-    codeInput.value = suggestSlug(deck.filename, deck.title, taken);
+    codeInput.value = suggestSlug(deck.filename.replace(/\.pdf$/i, ""), deck.title, taken);
   }
   titleInput.value = deck.title;
 }
@@ -416,7 +416,7 @@ deckSelect.addEventListener("change", suggestFromDeck);
 const form = el(
   "form",
   { class: "card new" },
-  el("label", {}, "Upload a built deck", fileInput),
+  el("label", {}, "Upload a deck: built HTML or a PDF", fileInput),
   el("label", {}, "Deck", deckSelect),
   el("label", {}, "Code (an existing one, or a new one)", codeInput, codeList),
   el("label", {}, "Title", titleInput),

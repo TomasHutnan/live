@@ -280,6 +280,7 @@ html.live-controls .reveal {
   touch-action: manipulation;
 }
 .live-bar button { position: relative; }
+.live-bar button[hidden] { display: none; }
 .live-bar button:disabled { opacity: .35; cursor: default; }
 .live-bar button[aria-pressed="true"] { background: #e3ecfa; border-color: #1f5fbf; }
 .live-bar svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -287,6 +288,28 @@ html.live-controls .reveal {
 .live-bar .live-spring { flex: 1 0 0; }
 .live-swatch { width: 21px; height: 21px; border-radius: 50%; border: 1px solid rgb(0 0 0 / .3); }
 .live-weight { background: currentColor; border-radius: 50%; display: block; }
+
+/* Freeze: the presenter moves alone, so the deck says so in red. */
+html.live-frozen .reveal { outline: 4px solid #d3261e; outline-offset: -4px; }
+.live-frozen-label {
+  position: fixed;
+  top: calc(var(--live-bar) + 10px);
+  left: calc((100vw - var(--live-panel)) / 2);
+  transform: translateX(-50%);
+  z-index: 1400;
+  max-width: calc(100vw - var(--live-panel) - 32px);
+  padding: 5px 12px;
+  background: #d3261e;
+  color: #fff;
+  border-radius: 999px;
+  font: 600 14px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.live-frozen-label[hidden] { display: none; }
+.live-bar .live-freeze[aria-pressed="true"] { background: #fbe3e1; border-color: #d3261e; color: #d3261e; }
 
 .live-panel {
   position: fixed;
@@ -375,3 +398,106 @@ html.live-panel-closed .live-panel { display: none; }
   text-align: left;
   pointer-events: auto;
 }
+
+/* Slide strip. Folded, only a faint handle shows at the bottom of the deck. */
+
+.live-strip {
+  --live-strip: 78px;
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: calc(100vw - var(--live-panel));
+  height: 0;
+  z-index: 1450;
+  font: 13px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #1c1c1a;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.live-strip-handle {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  width: 76px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.live-strip-handle::before {
+  content: "";
+  display: block;
+  width: 44px;
+  height: 5px;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: #1c1c1a;
+  opacity: .18;
+  transition: opacity .15s;
+}
+.live-strip-handle:hover::before, .live-strip-handle:focus-visible::before { opacity: .5; }
+.live-strip-open .live-strip-handle { bottom: calc(var(--live-strip) + 2px); }
+.live-strip-open .live-strip-handle::before { opacity: .45; }
+.live-strip-list {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--live-strip);
+  box-sizing: border-box;
+  padding: 8px;
+  gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  touch-action: pan-x;
+  background: rgb(251 251 249 / .96);
+  border-top: 1px solid var(--live-line);
+  box-shadow: 0 -4px 16px rgb(0 0 0 / .08);
+  pointer-events: auto;
+}
+.live-strip-open .live-strip-list { display: flex; }
+.live-strip-tile {
+  flex: none;
+  width: 148px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 6px;
+  padding: 6px 8px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: #fff;
+  border: 1px solid var(--live-line);
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: pan-x;
+}
+.live-strip-vertical { width: 120px; border-style: dashed; }
+.live-strip-number { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--live-muted); }
+.live-strip-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.live-strip-current { border: 2px solid #1f5fbf; padding: 5px 7px; }
+.live-strip-current .live-strip-number { color: #1f5fbf; }
+.live-strip-pointed { background: #e3ecfa; }
+.live-strip-preview {
+  position: absolute;
+  bottom: calc(var(--live-strip) + 30px);
+  width: min(360px, calc(100% - 16px));
+  padding: 4px;
+  background: #fbfbf9;
+  border: 1px solid var(--live-line);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / .18);
+  pointer-events: none;
+}
+/* Hidden, not removed, so the deck in the frame keeps its layout. */
+.live-strip-preview[hidden] { display: block; visibility: hidden; }
+.live-strip-preview iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #fff; }
+.live-strip-preview-label { padding: 4px 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

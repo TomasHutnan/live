@@ -1,5 +1,6 @@
 import type { Position, Question, Screen, ServerMessage } from "../shared/protocol.ts";
 import { Connection, type ConnectionState } from "./connection.ts";
+import { fullscreen } from "./fullscreen.ts";
 import { Ink, uuid } from "./ink.ts";
 import { JoinCode } from "./join.ts";
 import { Overlay } from "./overlay.ts";
@@ -32,6 +33,8 @@ const ICONS: Record<string, string> = {
   questions: "M4 5h16v11H10l-4 4v-4H4z",
   qr: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 20h6v-2",
   freeze: "M12 2v20M3.5 7l17 10M20.5 7l-17 10M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5",
+  fullscreen: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  "fullscreen-exit": "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5",
 };
 
 function icon(name: string): SVGSVGElement {
@@ -201,10 +204,26 @@ export function startControls(reveal: RevealApi, slug: string): void {
     if (!root.classList.contains("live-panel-closed")) setUnread(0);
     reveal.layout();
   });
+  const fullscreenButton = button("Full screen", icon("fullscreen"), () => void toggleFullscreen());
+  fullscreenButton.hidden = !fullscreen.supported;
   const unreadBadge = document.createElement("span");
   unreadBadge.className = "live-badge";
   unreadBadge.hidden = true;
   panelButton.append(unreadBadge);
+
+  function syncFullscreen(): void {
+    const on = fullscreen.active();
+    fullscreenButton.setAttribute("aria-pressed", String(on));
+    fullscreenButton.replaceChildren(icon(on ? "fullscreen-exit" : "fullscreen"));
+    const label = on ? "Leave full screen" : "Full screen";
+    fullscreenButton.title = label;
+    fullscreenButton.setAttribute("aria-label", label);
+    reveal.layout();
+  }
+  async function toggleFullscreen(): Promise<void> {
+    await (fullscreen.active() ? fullscreen.exit() : fullscreen.enter(root)).catch(() => {});
+  }
+  for (const event of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(event, syncFullscreen);
 
   let unread = 0;
   function setUnread(value: number): void {

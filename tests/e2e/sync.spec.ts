@@ -1,4 +1,5 @@
-import { connected as ready, expect, position, presenterContext, test } from "./harness.ts";
+import { readFileSync } from "node:fs";
+import { connected as ready, expect, fixturePath, nextSlug, type Page, position, presenterContext, test } from "./harness.ts";
 
 test("viewer follows slides and steps, late joiner matches, viewer keys do nothing", async ({ browser, server, deckSlug }) => {
   const presenterCtx = await presenterContext(browser);
@@ -80,14 +81,61 @@ test("a viewer shows a disconnected state and recovers with the current position
   await viewer.close();
 });
 
-test("removing a session tells viewers, and the slug then returns 404", async ({ browser, server, deckSlug }) => {
+test("removing a session tells viewers, and its code then waits for another", async ({ browser, server, deckSlug }) => {
   const viewer = await (await browser.newContext()).newPage();
   await viewer.goto(`${server.url}/${deckSlug}`);
   await ready(viewer);
   await server.removeSession(deckSlug);
   await expect(viewer.locator(".live-over")).toBeVisible();
   await expect(viewer.locator(".live-over")).toContainText("Prezentácia sa skončila");
-  expect((await fetch(`${server.url}/${deckSlug}`)).status).toBe(404);
+  const waiting = await fetch(`${server.url}/${deckSlug}`);
+  expect(waiting.status).toBe(200);
+  expect(await waiting.text()).toContain('http-equiv="refresh"');
+  expect((await fetch(`${server.url}/${nextSlug()}`)).status).toBe(404);
+});
+
+test("switching the code's session moves everyone to the new deck, and deactivating leaves them waiting", async ({
+  browser,
+  server,
+  deckId,
+}) => {
+  const code = nextSlug();
+  const first = await server.createSession(code, deckId, { title: "Week 1" });
+  const presenterCtx = await presenterContext(browser);
+  const controls = await presenterCtx.newPage();
+  await controls.goto(`${server.url}/controls/${code}`);
+  await ready(controls);
+  const viewer = await (await browser.newContext()).newPage();
+  await viewer.goto(`${server.url}/${code}`);
+  await ready(viewer);
+  await controls.keyboard.press("ArrowRight");
+  await expect.poll(() => position(viewer)).not.toEqual({ h: 0, v: 0, f: -1 });
+  const mark = (page: Page) => page.evaluate(() => ((window as unknown as { marked: boolean }).marked = true));
+  const marked = (page: Page) => page.evaluate(() => (window as unknown as { marked?: boolean }).marked === true);
+  await mark(viewer);
+  await mark(controls);
+
+  const week2 = await server.upload(`${readFileSync(fixturePath, "utf8")}<!-- ${code} week 2 -->`);
+  const second = await server.createSession(code, week2.id, { title: "Week 2" });
+  // Both pages load the new deck, at its own start.
+  await expect.poll(() => marked(viewer)).toBe(false);
+  await expect.poll(() => marked(controls)).toBe(false);
+  await ready(viewer);
+  await ready(controls);
+  expect(await position(viewer)).toEqual({ h: 0, v: 0, f: -1 });
+
+  await mark(viewer);
+  expect((await server.json("PATCH", `/api/sessions/${second}`, { active: false })).status).toBe(204);
+  await expect(viewer.locator(".live-over")).toContainText("práve neprebieha");
+  await expect(controls.locator("[data-live-role=connection]")).toHaveText("Session not active");
+
+  // Week 1 comes back where it was left.
+  expect((await server.json("PATCH", `/api/sessions/${first}`, { active: true })).status).toBe(204);
+  await expect.poll(() => marked(viewer), { timeout: 25_000 }).toBe(false);
+  await ready(viewer);
+  await expect.poll(() => position(viewer)).not.toEqual({ h: 0, v: 0, f: -1 });
+  await expect(viewer.locator(".live-over")).toBeHidden();
+  await presenterCtx.close();
 });
 
 test("the upgrade checks Origin", async ({ server, deckSlug }) => {

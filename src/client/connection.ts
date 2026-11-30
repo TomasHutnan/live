@@ -1,7 +1,11 @@
 import { CLOSE, PROTOCOL_VERSION, type ServerMessage } from "../shared/protocol.ts";
 import { DEAD_AFTER_MS, PING_MS, RECONNECT_MAX_MS, RECONNECT_MIN_MS } from "./tuning.ts";
 
-export type ConnectionState = "connecting" | "connected" | "reconnecting" | "over";
+/** idle: the code shows no session now. The connection keeps checking back. */
+export type ConnectionState = "connecting" | "connected" | "reconnecting" | "idle" | "over";
+
+/** How often an idle page checks whether its code shows something again. */
+const IDLE_RETRY_MS = 15_000;
 
 export interface ConnectionOptions {
   slug: string;
@@ -18,6 +22,9 @@ export class Connection {
   private retry?: ReturnType<typeof setTimeout>;
   private beat?: ReturnType<typeof setInterval>;
   private over = false;
+  /** The session this page was loaded for. Another one means another deck. */
+  private sessionId?: string;
+  private idleChecks = 0;
 
   constructor(private readonly options: ConnectionOptions) {
     window.addEventListener("online", () => this.retryNow());
@@ -78,8 +85,21 @@ export class Connection {
       const message = JSON.parse(event.data as string) as ServerMessage;
       if (message.t === "pong") return;
       if (message.t === "session.removed") this.end();
+      if (message.t === "snapshot") {
+        // Checked before anything is applied or resent: no ink or question
+        // meant for the old session may reach the new one.
+        if (this.sessionId && message.session.id !== this.sessionId) {
+          this.over = true;
+          socket.onclose = null;
+          socket.close();
+          location.reload();
+          return;
+        }
+        this.sessionId = message.session.id;
+      }
       if (message.t === "snapshot" && (!token || message.role === "presenter")) {
         this.attempts = 0;
+        this.idleChecks = 0;
         this.options.onState("connected");
       }
       this.options.onMessage(message);
@@ -89,8 +109,21 @@ export class Connection {
       if (this.socket !== socket) return;
       this.socket = undefined;
       if (event.code === CLOSE.noSession || event.code === CLOSE.removed) this.end();
+      else if (event.code === CLOSE.idle) this.waitForSession();
       else this.scheduleRetry();
     };
+  }
+
+  /** The first check is quick, because a switch to another session is usually done by then. */
+  private waitForSession(): void {
+    if (this.over || this.retry) return;
+    this.options.onState("idle");
+    const delay = this.idleChecks === 0 ? 1000 : IDLE_RETRY_MS;
+    this.idleChecks += 1;
+    this.retry = setTimeout(() => {
+      this.retry = undefined;
+      void this.open();
+    }, delay);
   }
 
   private heartbeat(socket: WebSocket): void {

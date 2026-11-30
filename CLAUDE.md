@@ -105,6 +105,11 @@ docker run --rm --network host --ipc=host -v "$PWD":/work -w /work -e LIVE_E2E_W
 - `stroke.start` and `stroke.points` are best-effort previews. `stroke.end` carries the whole stroke,
   and every mutation is idempotent by item id and sits in the outbox until `ack`.
 - `slide.clear` names its ids, so a resend can't erase ink drawn later.
+- A code shows at most one session (`sessions_one_active`). Rooms are keyed by session id and joined
+  through the code. A client that gets a snapshot with a different session id reloads before applying
+  or resending anything: its outbox belongs to the old session.
+- Deleting a deck or code removes its sessions in code (`deleteDeck`, `deleteCode`): `sessions.deck_id`
+  is still `ON DELETE RESTRICT` from 001, and SQLite can't change that without a rebuild.
 - `leave()` drops only strokes still in `room.live`: a reconnected presenter may have finished one
   on a new socket before the old socket closes.
 - Render ink and question text with `textContent`, never `innerHTML`. `viewerHandlers` is the only path

@@ -98,6 +98,52 @@ export function dashboardPage(): string {
 `;
 }
 
+const WAITING_STRINGS = {
+  sk: {
+    title: (code: string) => `${code} práve neprebieha`,
+    body: "Táto stránka sa obnoví sama, keď prezentácia začne.",
+  },
+  en: {
+    title: (code: string) => `${code} isn't on right now`,
+    body: "This page reloads by itself when the presentation starts.",
+  },
+};
+
+/** A code with no active session. It checks back now and then, without JavaScript. */
+export function waitingPage(lang: keyof typeof HOME_STRINGS, code: string): string {
+  const text = WAITING_STRINGS[lang];
+  return `<!doctype html>
+<html lang="${lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="refresh" content="20">
+<title>${escapeHtml(text.title(code))}</title>
+<style>
+body { margin: 0; min-height: 100vh; display: grid; place-content: center; padding: 24px 16px; text-align: center;
+  font: 17px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1 { margin: 0 0 .4em; font-size: 1.6rem; }
+p { margin: 0; opacity: .75; }
+</style>
+</head>
+<body>
+<h1>${escapeHtml(text.title(code))}</h1>
+<p>${text.body}</p>
+</body>
+</html>
+`;
+}
+
+export function idleControlsPage(code: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>No active session</title></head>
+<body><h1>${escapeHtml(code)} has no active session</h1><p>Activate one on the <a href="/dashboard">dashboard</a>.</p></body>
+</html>
+`;
+}
+
 export function notFoundPage(): string {
   return `<!doctype html>
 <html lang="en">

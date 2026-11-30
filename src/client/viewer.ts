@@ -15,6 +15,7 @@ const STRINGS = {
     back: "Späť na živo",
     offline: "Spojenie je prerušené. Pripájam sa znova…",
     over: "Prezentácia sa skončila.",
+    idle: "Prezentácia práve neprebieha. Keď začne, stránka sa obnoví sama.",
     join: "Pripojte sa a pýtajte sa",
     questions: "Otázky",
     placeholder: "Napíšte otázku…",
@@ -35,6 +36,7 @@ const STRINGS = {
     back: "Back to live",
     offline: "Connection lost. Reconnecting…",
     over: "This session is over.",
+    idle: "Nothing is being presented right now. This page updates when it starts.",
     join: "Join and ask questions",
     questions: "Questions",
     placeholder: "Write a question…",
@@ -257,6 +259,7 @@ export function startViewer(reveal: RevealApi, slug: string): void {
         showScreen(message.screen);
         break;
       case "session.removed":
+        over.textContent = text.over;
         over.hidden = false;
         break;
       default:
@@ -274,6 +277,12 @@ export function startViewer(reveal: RevealApi, slug: string): void {
       root.dataset.liveState = state;
       root.classList.toggle("live-offline", state === "reconnecting");
       banner.hidden = state !== "reconnecting";
+      if (state === "idle") {
+        over.textContent = text.idle;
+        over.hidden = false;
+      } else if (state === "connected") {
+        over.hidden = true;
+      }
       if (state !== "connected") questions.onDisconnect();
     },
   });

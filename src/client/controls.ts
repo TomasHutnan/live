@@ -53,6 +53,7 @@ const STATE_LABEL: Record<ConnectionState, string> = {
   connecting: "Connecting…",
   connected: "Connected",
   reconnecting: "Reconnecting…",
+  idle: "Session not active",
   over: "Session removed",
 };
 

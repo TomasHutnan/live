@@ -55,8 +55,11 @@ describe("rooms", () => {
   beforeEach(() => {
     store = new Store(openDb(":memory:"));
     store.insertDeck({ id: "d", title: "t", filename: "f", hash: "h", size: 1, uploadedAt: 1 });
-    store.insertSession(SLUG, "d", "Cvičenie");
-    store.insertSession("other", "d", "Other");
+    // Each session's id is its code's slug, as for sessions made before codes.
+    for (const [slug, title] of [[SLUG, "Cvičenie"], ["other", "Other"]] as const) {
+      const code = store.insertCode(slug);
+      store.insertSession({ id: slug, codeId: code.id, deckId: "d", title, active: true });
+    }
     now = 1000;
     rooms = new Rooms(store, () => now);
   });
@@ -475,5 +478,86 @@ describe("etagMatches", () => {
     expect(etagMatches('W/"abc-gzip"', '"abc"')).toBe(true);
     expect(etagMatches('"abd"', '"abc"')).toBe(false);
     expect(etagMatches(undefined, '"abc"')).toBe(false);
+  });
+});
+
+describe("codes and sessions", () => {
+  let store: Store;
+  let rooms: Rooms;
+  let codeId: number;
+
+  beforeEach(() => {
+    store = new Store(openDb(":memory:"));
+    store.insertDeck({ id: "d1", title: "Week 1", filename: "f1", hash: "h1", size: 1, uploadedAt: 1 });
+    store.insertDeck({ id: "d2", title: "Week 2", filename: "f2", hash: "h2", size: 1, uploadedAt: 2 });
+    codeId = store.insertCode("pb016").id;
+    store.insertSession({ id: "s1", codeId, deckId: "d1", title: "Week 1", active: true });
+    rooms = new Rooms(store, () => 1000);
+  });
+
+  const join = (code = "pb016") => {
+    const socket = new FakeSocket();
+    return { socket, peer: rooms.join(code, socket) };
+  };
+
+  it("joins whatever the code shows, and says when it shows nothing or doesn't exist", () => {
+    expect(join().socket.of("snapshot")[0]!.session.id).toBe("s1");
+    store.setActive("s1", false);
+    const idle = join();
+    expect(idle.peer).toBeUndefined();
+    expect(idle.socket.closed).toBe(CLOSE.idle);
+    expect(join("nope").socket.closed).toBe(CLOSE.noSession);
+  });
+
+  it("activating another session sends the audience back to the code, which now shows it", () => {
+    store.addItem("s1", text());
+    const viewer = join();
+    store.insertSession({ id: "s2", codeId, deckId: "d2", title: "Week 2", active: false });
+    expect(store.setActive("s2", true)).toBe("s1");
+    rooms.ended("s1");
+    expect(viewer.socket.closed).toBe(CLOSE.idle);
+    rooms.leave(viewer.peer!);
+
+    const again = join();
+    const snapshot = again.socket.of("snapshot")[0]!;
+    expect(snapshot.session.id).toBe("s2");
+    expect(snapshot.items).toEqual([]);
+    // The old session keeps its ink for when it comes back.
+    expect(store.liveItems("s1")).toHaveLength(1);
+    expect(store.session("s1")!.active).toBe(false);
+  });
+
+  it("a presenter token for the code works on whatever session it shows", () => {
+    store.insertSession({ id: "s2", codeId, deckId: "d2", title: "Week 2", active: true });
+    const { socket, peer } = join();
+    rooms.receive(peer!, JSON.stringify({ v: PROTOCOL_VERSION, t: "auth", token: rooms.issueToken("pb016") }));
+    expect(socket.of("snapshot").at(-1)).toMatchObject({ role: "presenter", session: { id: "s2" } });
+  });
+
+  it("keeps at most one active session per code", () => {
+    store.insertSession({ id: "s2", codeId, deckId: "d2", title: "Week 2", active: true });
+    expect(store.activeSession("pb016")!.id).toBe("s2");
+    expect(store.session("s1")!.active).toBe(false);
+    expect(() => store.setActive("s1", true)).not.toThrow();
+    expect(store.sessionsForCode(codeId).filter((s) => s.active).map((s) => s.id)).toEqual(["s1"]);
+  });
+
+  it("deleting a deck or a code takes their sessions, ink and questions along", () => {
+    const other = store.insertCode("ib111").id;
+    store.insertSession({ id: "s3", codeId: other, deckId: "d1", title: "Elsewhere", active: true });
+    store.addItem("s3", text());
+    store.addQuestion("s3", randomUUID(), "why?", 0, 0, randomUUID());
+    store.deleteDeck("d1");
+    expect(store.session("s1")).toBeUndefined();
+    expect(store.session("s3")).toBeUndefined();
+    expect(store.liveItems("s3")).toEqual([]);
+    expect(store.questions("s3")).toEqual([]);
+    expect(store.code("ib111")).toBeDefined();
+
+    store.insertSession({ id: "s4", codeId, deckId: "d2", title: "Week 2", active: true });
+    store.deleteCode(codeId);
+    expect(store.code("pb016")).toBeUndefined();
+    expect(store.session("s4")).toBeUndefined();
+    expect(store.deck("d2")).toBeDefined();
   });
 });

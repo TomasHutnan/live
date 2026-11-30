@@ -95,18 +95,25 @@ the deck.
 ## Presenting
 
 The homepage at `/` is public. It says what Live is and has a box for the session code, so students
-can type `ib111` instead of the whole link. `/dashboard` and `/controls/<slug>` ask for the login, and
-`/<slug>` is the public viewer.
+can type `ib111` instead of the whole link. `/dashboard` and `/controls/<code>` ask for the login, and
+`/<code>` is the public viewer.
 
-1. On the dashboard, pick a deck and create a session. Each seminar group gets its own session,
-   with its own ink. The slug is suggested from the filename.
+A **code** like `pb016` is the address you put on the board. It holds any number of **sessions**, each
+one deck with its own ink, questions and position, and shows at most one of them: the active one.
+Use one code for a course and add a session each week. Decks are shared, so one deck can sit behind
+sessions on several codes.
+
+1. On the dashboard, pick a deck, type a code (an existing one or a new one) and create a session. It
+   becomes the active one unless you untick **Show it now**.
 2. Open **Controls** on your laptop or tablet. The join code shows by itself on the first slide, and `Q`
    brings it back full screen at any time.
 3. Choose a tool to draw. Keys keep working, and on a tablet use the arrows in the toolbar. The
    first button switches back to navigating, where a click or swipe drives the deck as usual.
    Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z redoes.
 4. In a text box, Enter finishes, Shift+Enter starts a new line, and Esc cancels.
-5. **Export** on the dashboard downloads `<slug>-<date>-annotated.html` as often as you like.
+5. **Export** on the dashboard downloads `<code>-<date>-annotated.html` as often as you like.
+6. After the seminar, **Deactivate** the session. It keeps everything, and **Activate** brings it back
+   where you left it, which also deactivates what the code showed before.
 
 Ink belongs to the slide and step it was drawn on: it hides when you step back past that step
 and returns when you step forward. A drop in Wi-Fi loses nothing. Ink and moves made offline
@@ -124,8 +131,13 @@ brings them back. Reconnect and session-over messages still appear. `F11` alone 
 the page can't tell it from a large window. Phones get no button: iPhone Safari can't make a page full
 screen, and nobody projects from a phone.
 
-Removing a session permanently deletes its ink and questions, so the dashboard asks you to type the slug and
-offers the export first. Decks can be deleted once no session uses them.
+Activating another session on a code moves everyone watching it, presenters too, to the new deck. With
+nothing active, `/<code>` shows a page that reloads itself, and an open viewer waits and follows when a
+session starts. Renaming a code breaks its old link and QR code at once and disconnects anyone watching.
+
+Deleting a session permanently deletes its ink and questions, so the dashboard asks you to type the code
+and offers the export first. Deleting a code deletes all its sessions the same way. Deleting a deck
+deletes every session on it: the dashboard lists them, and asks you to type `delete`.
 
 ## Security notes
 
@@ -215,7 +227,11 @@ see WebSocket ping frames, so `pong` is how a client notices a dead connection.
 Live `stroke.start` and `stroke.points` are best-effort previews. `stroke.end` carries the whole
 stroke and sits in the outbox until acknowledged, so losing a preview batch loses no ink.
 Close codes: 4400 invalid message, 4401 bad token, 4403 viewer sent a presenter message, 4404 no such
-session, 4410 session removed.
+code, 4409 the code shows no session now (the client keeps checking back), 4410 session removed.
+
+A WebSocket connects to `/ws/<code>` and joins whatever session the code shows. The snapshot carries
+that session's id. A page that sees a different id from the one it loaded with reloads before it applies
+or resends anything, so ink and questions can't land on the wrong session.
 
 ### Audience questions
 

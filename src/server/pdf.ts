@@ -114,7 +114,10 @@ ${sections}
   // The server's renderer, so fixes reach this deck. Offline, as an export, the copy inside it.
   var renderer = document.createElement("script");
   renderer.src = "/assets/pdf-deck.js";
+  // Also when something answered but it wasn't the renderer, as on a host that
+  // sends a page for every address.
   renderer.onerror = function () { run("live-pdf-runtime"); };
+  renderer.onload = function () { if (!window.liveDeck) run("live-pdf-runtime"); };
   document.head.appendChild(renderer);
 })();
 </script>

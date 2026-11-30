@@ -129,18 +129,35 @@ function update(doc: PDFDocumentProxy): void {
   });
 }
 
-// Thumbnails for the controls' slide strip. Small enough to keep: about 60 KB each.
+/** Thumbnails are drawn one at a time, so a fast flick doesn't start dozens at once. */
+let thumbnails: Promise<unknown> = Promise.resolve();
+/** Even a very tall page stays a small picture. */
+const MAX_THUMB_PIXELS = 512 * 512;
+
+// Thumbnails for the controls' slide strip, which keeps them as images.
 window.liveDeck = {
-  async thumbnail(section, width) {
-    const doc = await loading;
-    const page = await doc.getPage(Number(section.dataset.livePage));
-    const base = page.getViewport({ scale: 1 });
-    const viewport = page.getViewport({ scale: width / base.width });
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.floor(viewport.width);
-    canvas.height = Math.floor(viewport.height);
-    await page.render({ canvas, viewport }).promise;
-    return canvas;
+  thumbnail(section, width) {
+    const next = thumbnails.then(async () => {
+      const doc = await loading;
+      const page = await doc.getPage(Number(section.dataset.livePage));
+      const base = page.getViewport({ scale: 1 });
+      let scale = width / base.width;
+      const area = base.width * base.height * scale * scale;
+      if (area > MAX_THUMB_PIXELS) scale *= Math.sqrt(MAX_THUMB_PIXELS / area);
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      try {
+        await page.render({ canvas, viewport }).promise;
+      } catch (error) {
+        canvas.width = canvas.height = 0;
+        throw error;
+      }
+      return canvas;
+    });
+    thumbnails = next.catch(() => {});
+    return next;
   },
 };
 

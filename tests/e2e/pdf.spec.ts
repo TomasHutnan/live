@@ -35,8 +35,14 @@ test("a PDF becomes a deck with one slide per page, followed and drawn on like a
   // The slide strip shows each page.
   await controls.getByRole("button", { name: "Slides", exact: true }).click();
   const thumbColour = (i: number) =>
-    controls.locator(`.live-strip-tile[data-index="${i}"] canvas`).evaluate((canvas: HTMLCanvasElement) => {
-      const [r, g, b] = canvas.getContext("2d")!.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
+    controls.locator(`.live-strip-tile[data-index="${i}"] img`).evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      const [r, g, b] = context.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
       return [Math.round(r! / 255), Math.round(g! / 255), Math.round(b! / 255)];
     });
   await expect.poll(() => thumbColour(1)).toEqual([0, 1, 0]);

@@ -17,6 +17,13 @@ interface Tile {
 
 /** Media that would load or play in a copy. */
 const LIVE_MEDIA = "iframe, video, audio, object, embed, script";
+/** Reveal's passing states, which a copy must not keep. */
+const PASSING_STATES = new Set(["overview", "paused", "focused", "no-transition", "overview-deactivating"]);
+/** A deck made from a PDF, whose thumbnails come from its renderer. */
+const isPdfDeck = () => document.getElementById("live-pdf-data") !== null;
+const RENDERER_WAIT_MS = 400;
+/** Time since the page opened after which a missing renderer counts as failed. */
+const RENDERER_GIVE_UP_MS = 30_000;
 
 /**
  * A copy of an HTML slide, scaled down into a box `width` pixels across, inside
@@ -39,6 +46,10 @@ function slideCopy(reveal: RevealApi, section: HTMLElement, width: number): HTML
   for (const nested of copy.querySelectorAll(":scope > section")) nested.remove();
   for (const step of copy.querySelectorAll(".fragment")) step.classList.add("visible");
   for (const node of copy.querySelectorAll(LIVE_MEDIA)) node.remove();
+  // A copied radio button would share its group with the real one, and uncheck it.
+  // Ids stay: the copies come later in the page, so lookups still find the real
+  // elements, and MathJax's SVG refers to its own shapes by id.
+  for (const node of copy.querySelectorAll("[name]")) node.removeAttribute("name");
   // Reveal loads these only near the current slide.
   for (const node of copy.querySelectorAll("[data-src]")) {
     if (!node.getAttribute("src")) node.setAttribute("src", node.getAttribute("data-src")!);
@@ -51,7 +62,8 @@ function slideCopy(reveal: RevealApi, section: HTMLElement, width: number): HTML
     `transform:scale(${scale});transform-origin:0 0;`;
   slides.append(copy);
   const deck = document.createElement("div");
-  deck.className = `${reveal.getRevealElement().className} live-thumb-deck`;
+  const classes = [...reveal.getRevealElement().classList].filter((name) => !PASSING_STATES.has(name));
+  deck.className = [...classes, "live-thumb-deck"].join(" ");
   deck.style.cssText = `position:relative;width:${width}px;height:${Math.round(h * scale)}px;`;
   deck.setAttribute("aria-hidden", "true");
   deck.inert = true;
@@ -238,18 +250,42 @@ export class SlideStrip {
 
   private async draw(tile: Tile): Promise<void> {
     if (tile.drawn) return;
+    // A PDF deck's renderer loads after the deck itself. Until it's there, wait,
+    // rather than copying the empty page.
+    if (isPdfDeck() && !window.liveDeck) {
+      // A renderer that never comes leaves the number and title, not a copy.
+      if (performance.now() < RENDERER_GIVE_UP_MS) setTimeout(() => void this.draw(tile), RENDERER_WAIT_MS);
+      return;
+    }
     tile.drawn = true;
     this.watcher.unobserve(tile.node);
     const width = tile.thumb.clientWidth || 136;
     let picture: HTMLElement | undefined;
     try {
       picture = window.liveDeck
-        ? await window.liveDeck.thumbnail(tile.section, Math.ceil(width * Math.min(window.devicePixelRatio || 1, 2)))
+        ? await this.pageImage(tile.section, Math.ceil(width * Math.min(window.devicePixelRatio || 1, 2)))
         : slideCopy(this.reveal, tile.section, width);
     } catch {
       // Number and title still say which slide it is.
     }
     if (picture) tile.thumb.prepend(picture);
+  }
+
+  /**
+   * A PDF page as a compressed image rather than a canvas: a canvas holds its
+   * pixels for good, and Safari caps the total. The browser may drop a decoded
+   * image's pixels and decode it again when needed.
+   */
+  private async pageImage(section: HTMLElement, width: number): Promise<HTMLElement | undefined> {
+    const canvas = await window.liveDeck!.thumbnail(section, width);
+    if (!canvas) return undefined;
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    canvas.width = canvas.height = 0;
+    if (!blob) return undefined;
+    const image = document.createElement("img");
+    image.alt = "";
+    image.src = URL.createObjectURL(blob);
+    return image;
   }
 
   private ensureFrame(): void {

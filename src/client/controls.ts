@@ -1,5 +1,6 @@
 import type { Position, Question, Screen, ServerMessage } from "../shared/protocol.ts";
 import { Connection, type ConnectionState } from "./connection.ts";
+import { fullscreen } from "./fullscreen.ts";
 import { Ink, uuid } from "./ink.ts";
 import { JoinCode } from "./join.ts";
 import { Overlay } from "./overlay.ts";
@@ -32,6 +33,9 @@ const ICONS: Record<string, string> = {
   panel: "M4 5h16v14H4zM15 5v14",
   questions: "M4 5h16v11H10l-4 4v-4H4z",
   qr: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 20h6v-2",
+  freeze: "M12 2v20M3.5 7l17 10M20.5 7l-17 10M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5",
+  fullscreen: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  "fullscreen-exit": "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5",
 };
 
 function icon(name: string): SVGSVGElement {
@@ -81,8 +85,15 @@ export function startControls(reveal: RevealApi, slug: string): void {
   let known: Position | undefined;
   /** Id of a local move the server hasn't acknowledged. */
   let unconfirmedMove: string | undefined;
+  /**
+   * Set while the audience is frozen: where they stay, and where unfreezing
+   * returns. The presenter moves alone until then. It belongs to this tab.
+   */
+  let frozen: Position | undefined;
 
   const overlay = new Overlay(reveal);
+  /** The number the deck itself prints, which counts vertical slides too. */
+  const slideNumber = (h: number, v: number) => reveal.getSlides().indexOf(reveal.getSlide(h, v)!) + 1;
   const connection = new Connection({
     slug,
     fetchToken: async () => {
@@ -184,6 +195,8 @@ export function startControls(reveal: RevealApi, slug: string): void {
   bar.append(div("live-spring"));
   button("Previous step", icon("prev"), () => reveal.prev());
   button("Next step", icon("next"), () => reveal.next());
+  const freezeButton = button("Freeze audience", icon("freeze"), () => setFrozen(!frozen));
+  freezeButton.classList.add("live-freeze");
   gap();
   const joinButton = button("Show join code (Q)", icon("qr"), () => toggleScreen("join"));
   const wallButton = button("Show questions (W)", icon("questions"), () => toggleScreen("questions"));
@@ -192,10 +205,26 @@ export function startControls(reveal: RevealApi, slug: string): void {
     if (!root.classList.contains("live-panel-closed")) setUnread(0);
     reveal.layout();
   });
+  const fullscreenButton = button("Full screen", icon("fullscreen"), () => void toggleFullscreen());
+  fullscreenButton.hidden = !fullscreen.supported;
   const unreadBadge = document.createElement("span");
   unreadBadge.className = "live-badge";
   unreadBadge.hidden = true;
   panelButton.append(unreadBadge);
+
+  function syncFullscreen(): void {
+    const on = fullscreen.active();
+    fullscreenButton.setAttribute("aria-pressed", String(on));
+    fullscreenButton.replaceChildren(icon(on ? "fullscreen-exit" : "fullscreen"));
+    const label = on ? "Leave full screen" : "Full screen";
+    fullscreenButton.title = label;
+    fullscreenButton.setAttribute("aria-label", label);
+    reveal.layout();
+  }
+  async function toggleFullscreen(): Promise<void> {
+    await (fullscreen.active() ? fullscreen.exit() : fullscreen.enter(root)).catch(() => {});
+  }
+  for (const event of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(event, syncFullscreen);
 
   let unread = 0;
   function setUnread(value: number): void {
@@ -252,6 +281,10 @@ export function startControls(reveal: RevealApi, slug: string): void {
   const questionList = document.createElement("ul");
   questionList.className = "live-question-list";
 
+  const frozenLabel = div("live-frozen-label");
+  frozenLabel.setAttribute("role", "status");
+  frozenLabel.hidden = true;
+
   const panel = div(
     "live-panel",
     div("live-status", div("live-connection", stateDot, stateLabel), timer, viewers),
@@ -259,7 +292,7 @@ export function startControls(reveal: RevealApi, slug: string): void {
     div("live-questions-section", questionsHeading, questionList),
     div("live-notes-section", heading("Notes"), notes),
   );
-  document.body.append(bar, panel);
+  document.body.append(bar, panel, frozenLabel);
   reveal.layout();
   new SlideStrip(reveal, slug, () => overlay.allItems());
 
@@ -327,8 +360,7 @@ export function startControls(reveal: RevealApi, slug: string): void {
 
   function presenterRow(question: Question): HTMLLIElement {
     const { h, v } = question.slide;
-    // The number the deck itself prints, which counts vertical slides too.
-    const number = reveal.getSlides().indexOf(reveal.getSlide(h, v)!) + 1;
+    const number = slideNumber(h, v);
     const votes = document.createElement("span");
     votes.className = "live-votes";
     votes.textContent = `▲ ${question.votes}`;
@@ -396,13 +428,40 @@ export function startControls(reveal: RevealApi, slug: string): void {
   ink.onChange = refreshButtons;
 
   function move(position: Position): void {
+    if (frozen) {
+      // Another presenter tab moved the audience: unfreezing returns there.
+      frozen = position;
+      showFrozen();
+      return;
+    }
     known = position;
     if (!samePosition(readPosition(reveal), position)) reveal.slide(position.h, position.v, position.f);
+  }
+
+  function showFrozen(): void {
+    root.classList.toggle("live-frozen", !!frozen);
+    freezeButton.setAttribute("aria-pressed", String(!!frozen));
+    freezeButton.title = frozen ? "Unfreeze and return to the audience" : "Freeze audience";
+    frozenLabel.hidden = !frozen;
+    if (frozen) frozenLabel.textContent = `Frozen · the audience stays on slide ${slideNumber(frozen.h, frozen.v)}`;
+  }
+
+  function setFrozen(on: boolean): void {
+    if (on) {
+      frozen = known ?? readPosition(reveal);
+      showFrozen();
+      return;
+    }
+    const target = frozen;
+    frozen = undefined;
+    showFrozen();
+    if (target) move(target);
   }
 
   function onNavigated(): void {
     showNotes();
     updatePreview();
+    if (frozen) return;
     const position = readPosition(reveal);
     if (known && samePosition(position, known)) return;
     known = position;
@@ -430,8 +489,12 @@ export function startControls(reveal: RevealApi, slug: string): void {
         showScreen(message.screen);
         // A move the server never confirmed, made during a drop, goes out now.
         // Otherwise the server decides.
-        if (unconfirmedMove) connection.send({ t: "position", m: unconfirmedMove, position: readPosition(reveal) });
-        else move(message.position);
+        // While frozen, that move is where the audience was left, never where this tab is.
+        if (unconfirmedMove) {
+          connection.send({ t: "position", m: unconfirmedMove, position: frozen ?? readPosition(reveal) });
+        } else {
+          move(message.position);
+        }
         break;
       case "ack":
         if (message.m === unconfirmedMove) unconfirmedMove = undefined;

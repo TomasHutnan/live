@@ -100,8 +100,12 @@ export class SlideStrip {
       this.press = undefined;
       this.point(undefined);
     });
+    // A pointer never focuses a tile, so Space keeps driving reveal. The touch
+    // "mousedown" that browsers send after pointerup would focus it otherwise.
+    this.list.addEventListener("mousedown", (event) => event.preventDefault());
+    // Enter only: Space belongs to reveal, even on a tile reached with Tab.
     this.list.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
+      if (event.key === "Enter") {
         const tile = this.tileAt(event.target);
         if (tile) {
           event.preventDefault();

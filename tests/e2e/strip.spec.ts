@@ -1,4 +1,4 @@
-import { connected as ready, expect, position, presenterContext, test } from "./harness.ts";
+import { connected as ready, expect, PASSWORD, position, presenterContext, test, USER } from "./harness.ts";
 
 test("the slide strip lists every slide, previews one under the pointer, and jumps on a tap", async ({
   browser,
@@ -46,4 +46,23 @@ test("the slide strip lists every slide, previews one under the pointer, and jum
   await expect.poll(() => position(controls)).not.toEqual(jumped);
   expect((await position(controls)).h).toBeGreaterThanOrEqual(expected.h);
   await presenterCtx.close();
+});
+
+test("after a tap on a tile, Space still moves the deck on", async ({ browser, server, deckSlug }) => {
+  const context = await browser.newContext({
+    hasTouch: true,
+    viewport: { width: 1180, height: 820 },
+    httpCredentials: { username: USER, password: PASSWORD },
+  });
+  const controls = await context.newPage();
+  await controls.goto(`${server.url}/controls/${deckSlug}`);
+  await ready(controls);
+  await controls.getByRole("button", { name: "Slides", exact: true }).tap();
+  await controls.locator('.live-strip-tile[data-index="3"]').tap();
+  await expect.poll(() => controls.evaluate(() => window.Reveal.getSlides().indexOf(window.Reveal.getCurrentSlide()))).toBe(3);
+  expect(await controls.evaluate(() => document.activeElement?.closest(".live-strip-tile") ?? null)).toBeNull();
+  const jumped = await position(controls);
+  await controls.keyboard.press("Space");
+  await expect.poll(() => position(controls)).not.toEqual(jumped);
+  await context.close();
 });

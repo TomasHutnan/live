@@ -92,6 +92,11 @@ relative references to external files give a warning. Decks are immutable: a cha
 a new deck, so existing ink keeps its slide and step numbers. Uploading identical bytes reuses
 the deck.
 
+A PDF works too, one page to a slide. The server wraps it in a self-contained reveal.js page that
+draws the pages with pdf.js, so presenting, ink and the export work as for any deck. Beamer
+overlays are separate pages there, so ink drawn on one step stays on that page. The wrapper adds
+about 2 MB to each PDF deck.
+
 ## Presenting
 
 The homepage at `/` is public. It says what Live is and has a box for the session code, so students

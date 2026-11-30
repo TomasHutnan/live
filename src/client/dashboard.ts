@@ -67,7 +67,7 @@ const sessionsBox = el("div");
 const decksBox = el("div");
 const notice = el("p", { class: "notice" });
 const deckSelect = el("select", { name: "deck", required: true });
-const fileInput = el("input", { type: "file", accept: ".html,.htm,text/html" });
+const fileInput = el("input", { type: "file", accept: ".html,.htm,text/html,.pdf,application/pdf" });
 const slugInput = el("input", {
   type: "text",
   name: "slug",
@@ -276,7 +276,7 @@ deckSelect.addEventListener("change", suggestFromDeck);
 const form = el(
   "form",
   { class: "card new" },
-  el("label", {}, "Upload a built deck", fileInput),
+  el("label", {}, "Upload a deck: built HTML or a PDF", fileInput),
   el("label", {}, "Deck", deckSelect),
   el("label", {}, "Slug", slugInput),
   el("label", {}, "Title", titleInput),

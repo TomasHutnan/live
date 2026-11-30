@@ -147,5 +147,10 @@ test("the slide strip lists every slide, previews one under the pointer, and jum
   await expect.poll(() => position(controls).then(({ h, v }) => ({ h, v }))).toEqual(expected);
   await expect.poll(() => position(viewer).then(({ h, v }) => ({ h, v }))).toEqual(expected);
   await expect(list.locator(".live-strip-current")).toHaveAttribute("data-index", "12");
+  // Space then moves the deck on, rather than pressing the tile again.
+  const jumped = await position(controls);
+  await controls.keyboard.press("Space");
+  await expect.poll(() => position(controls)).not.toEqual(jumped);
+  expect((await position(controls)).h).toBeGreaterThanOrEqual(expected.h);
   await presenterCtx.close();
 });

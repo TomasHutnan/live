@@ -75,7 +75,7 @@ export class SlideStrip {
     this.list.addEventListener("pointerleave", () => this.point(undefined));
     this.list.addEventListener("pointerdown", (event) => {
       const tile = this.tileAt(event.target);
-      if (!tile) return;
+      if (!tile || event.button !== 0) return;
       this.press = { id: event.pointerId, x: event.clientX, y: event.clientY, tile };
       this.point(tile);
     });
@@ -85,17 +85,18 @@ export class SlideStrip {
       const under = document.elementFromPoint(event.clientX, event.clientY);
       this.point(this.tileAt(under) ?? this.pointed);
     });
-    this.list.addEventListener("pointerup", (event) => {
+    // On the window, so a pen or mouse let go outside the strip still ends the press.
+    window.addEventListener("pointerup", (event) => {
       const press = this.press;
+      if (!press || press.id !== event.pointerId) return;
       this.press = undefined;
       if (event.pointerType !== "mouse") this.point(undefined);
-      if (!press || press.id !== event.pointerId) return;
       const moved = Math.hypot(event.clientX - press.x, event.clientY - press.y);
-      const tile = this.tileAt(event.target) ?? press.tile;
-      if (moved < 12 && tile === press.tile) this.jump(tile);
+      if (moved < 12 && this.tileAt(event.target) === press.tile) this.jump(press.tile);
     });
-    // The browser took the touch over to scroll the list.
-    this.list.addEventListener("pointercancel", () => {
+    // Also when the browser takes a touch over to scroll the list.
+    window.addEventListener("pointercancel", (event) => {
+      if (this.press?.id !== event.pointerId) return;
       this.press = undefined;
       this.point(undefined);
     });
@@ -206,6 +207,7 @@ export class SlideStrip {
 
   private jump(tile: Tile): void {
     this.point(undefined);
+    tile.node.blur(); // Space and the arrows must drive reveal, not press this tile again.
     this.reveal.slide(tile.h, tile.v);
   }
 

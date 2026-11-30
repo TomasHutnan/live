@@ -85,8 +85,8 @@ test("only pages near the current one keep a canvas, one each", async ({ browser
   // Browsing jumps far, quickly: nothing is left behind or drawn twice.
   await viewer.locator(".live-browse").click();
   await viewer.evaluate(() => {
-    for (let i = 0; i < 8; i++) window.Reveal.slide(i);
-    window.Reveal.slide(7);
+    for (let i = 0; i < 8; i++) window.Reveal.slide(i, 0);
+    window.Reveal.slide(7, 0);
   });
   await expect.poll(canvases).toEqual([0, 0, 0, 0, 0, 1, 1, 1]);
   await expect.poll(() => pageColour(viewer)).toEqual([1, 0, 0]);

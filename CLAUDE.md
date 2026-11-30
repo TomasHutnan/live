@@ -139,7 +139,7 @@ docker run --rm --network host --ipc=host -v "$PWD":/work -w /work -e LIVE_E2E_W
 - `kill` on a `mise exec` background job stops the wrapper, not node. Start servers with the real node
   path or kill the PID found through `ss -ltnp`. Broad `pkill` patterns get denied.
 - One-off `ws` scripts need `process.exit()`: a refused socket keeps node alive and blocks later steps.
-- Tool limits here: no `gh`, no `script`, no `sqlite3`. Use `curl` for the GitHub API and Python's `pty`
+- Tool limits here: no `script`, no `sqlite3`. `gh` is installed and logged in. Use Python's `pty`
   to test prompts.
 - `git push` is the only trigger for publishing: the workflow tests, then pushes `latest`. The VPS picks
   it up with `docker compose pull && docker compose up -d`.

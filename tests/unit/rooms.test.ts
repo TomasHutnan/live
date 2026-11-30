@@ -534,6 +534,25 @@ describe("codes and sessions", () => {
     expect(socket.of("snapshot").at(-1)).toMatchObject({ role: "presenter", session: { id: "s2" } });
   });
 
+  it("ignores what a socket sends after its session ended or went away", () => {
+    const { peer } = join();
+    rooms.receive(peer!, JSON.stringify({ v: PROTOCOL_VERSION, t: "auth", token: rooms.issueToken("pb016") }));
+    store.setActive("s1", false);
+    rooms.ended("s1");
+    // The close handshake isn't over: this still arrives, and must change nothing.
+    rooms.receive(peer!, JSON.stringify({ v: PROTOCOL_VERSION, t: "item.add", m: "m1", item: text() }));
+    expect(store.liveItems("s1")).toEqual([]);
+
+    store.setActive("s1", true);
+    const again = join();
+    rooms.receive(again.peer!, JSON.stringify({ v: PROTOCOL_VERSION, t: "auth", token: rooms.issueToken("pb016") }));
+    rooms.removed("s1");
+    store.deleteSession("s1");
+    expect(() =>
+      rooms.receive(again.peer!, JSON.stringify({ v: PROTOCOL_VERSION, t: "item.add", m: "m2", item: text() })),
+    ).not.toThrow();
+  });
+
   it("keeps at most one active session per code", () => {
     store.insertSession({ id: "s2", codeId, deckId: "d2", title: "Week 2", active: true });
     expect(store.activeSession("pb016")!.id).toBe("s2");

@@ -39,6 +39,8 @@ export class Peer {
   role: "viewer" | "presenter" = "viewer";
   received = 0;
   alive = true;
+  /** Set once the server closes this socket. Messages still arriving are dropped. */
+  closed = false;
   readonly strokes = new Set<string>();
   readonly recentAsks: number[] = [];
   readonly recentVotes: number[] = [];
@@ -53,6 +55,7 @@ export class Peer {
   }
 
   reject(code: number, reason: string): void {
+    this.closed = true;
     this.socket.close(code, reason);
   }
 }
@@ -209,6 +212,9 @@ export class Rooms {
   }
 
   receive(peer: Peer, raw: string): void {
+    // A closing socket keeps delivering until the close handshake ends. Its room
+    // may be ended, or its session gone, by then.
+    if (peer.closed || this.rooms.get(peer.room.sessionId) !== peer.room) return;
     peer.received += 1;
     let message: Record<string, unknown>;
     try {

@@ -31,7 +31,10 @@ test("the export renders the same ink from file:// with networking blocked", asy
   const expected = await inkIds(controls);
   const boxes = await Promise.all(expected.map((id) => inkBox(controls, id)));
   await expect
-    .poll(async () => JSON.parse(await (await server.request("GET", "/api/state")).text()).sessions.find((s: { slug: string }) => s.slug === deckSlug).items)
+    .poll(async () => {
+      const { body } = await server.json<{ codes: { slug: string; sessions: { items: number }[] }[] }>("GET", "/api/state");
+      return body.codes.find((c) => c.slug === deckSlug)!.sessions[0]!.items;
+    })
     .toBe(2);
 
   const response = await server.request("GET", `/controls/${deckSlug}/export`);

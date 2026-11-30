@@ -39,6 +39,8 @@ export class Peer {
   role: "viewer" | "presenter" = "viewer";
   received = 0;
   alive = true;
+  /** Set once the server closes this socket. Messages still arriving are dropped. */
+  closed = false;
   readonly strokes = new Set<string>();
   readonly recentAsks: number[] = [];
   readonly recentVotes: number[] = [];
@@ -53,6 +55,7 @@ export class Peer {
   }
 
   reject(code: number, reason: string): void {
+    this.closed = true;
     this.socket.close(code, reason);
   }
 }
@@ -65,6 +68,7 @@ function withinLimit(recent: number[], now: number, limit: number): boolean {
   return true;
 }
 
+/** The people on one session. Viewers reach it through its code, while it is active. */
 class Room {
   /** What is up over the deck. Ends with the room. */
   screen: Screen = null;
@@ -72,7 +76,9 @@ class Room {
   readonly live = new Map<string, LiveStroke & { owner: Peer }>();
 
   constructor(
-    readonly slug: string,
+    readonly sessionId: string,
+    /** The code it was reached through, which presenter tokens are issued for. */
+    readonly code: string,
     public position: Position,
     readonly title: string,
   ) {}
@@ -134,7 +140,7 @@ export class Rooms {
     screen: (room, peer, m) => this.onScreen(room, peer, m),
   };
 
-  // Tokens
+  // Tokens. A token is for a code, and lets its holder present whatever the code shows.
 
   issueToken(slug: string): string {
     const now = this.now();
@@ -154,16 +160,21 @@ export class Rooms {
 
   // Connections
 
-  join(slug: string, socket: Socket): Peer | undefined {
-    const session = this.store.session(slug);
-    if (!session) {
-      socket.close(CLOSE.noSession, "no such session");
+  /** Joins whatever session the code shows now. */
+  join(code: string, socket: Socket): Peer | undefined {
+    if (!this.store.code(code)) {
+      socket.close(CLOSE.noSession, "no such code");
       return undefined;
     }
-    let room = this.rooms.get(slug);
+    const session = this.store.activeSession(code);
+    if (!session) {
+      socket.close(CLOSE.idle, "no active session");
+      return undefined;
+    }
+    let room = this.rooms.get(session.id);
     if (!room) {
-      room = new Room(slug, session.position, session.title);
-      this.rooms.set(slug, room);
+      room = new Room(session.id, code, session.position, session.title);
+      this.rooms.set(session.id, room);
     }
     const peer = new Peer(socket, room);
     room.peers.add(peer);
@@ -177,11 +188,11 @@ export class Rooms {
       t: "snapshot",
       role: peer.role,
       position: room.position,
-      items: this.store.liveItems(room.slug),
+      items: this.store.liveItems(room.sessionId),
       live: [...room.live.values()].map(({ owner: _owner, ...stroke }) => stroke),
       viewers: room.counts().viewers,
-      session: { title: room.title, state: "active" },
-      questions: this.store.questions(room.slug),
+      session: { id: room.sessionId, title: room.title, state: "active" },
+      questions: this.store.questions(room.sessionId),
       screen: room.screen,
     });
   }
@@ -196,11 +207,14 @@ export class Rooms {
     for (const id of peer.strokes) {
       if (room.live.delete(id)) room.broadcast({ t: "item.remove", id });
     }
-    if (room.peers.size === 0) this.rooms.delete(room.slug);
+    if (room.peers.size === 0 && this.rooms.get(room.sessionId) === room) this.rooms.delete(room.sessionId);
     else room.announce();
   }
 
   receive(peer: Peer, raw: string): void {
+    // A closing socket keeps delivering until the close handshake ends. Its room
+    // may be ended, or its session gone, by then.
+    if (peer.closed || this.rooms.get(peer.room.sessionId) !== peer.room) return;
     peer.received += 1;
     let message: Record<string, unknown>;
     try {
@@ -245,7 +259,7 @@ export class Rooms {
   }
 
   private authenticate(room: Room, peer: Peer, message: Record<string, unknown>): void {
-    if (peer.received !== 1 || !this.spendToken(message.token, room.slug)) {
+    if (peer.received !== 1 || !this.spendToken(message.token, room.code)) {
       peer.reject(CLOSE.badToken, "bad token");
       return;
     }
@@ -266,12 +280,12 @@ export class Rooms {
       peer.send({ t: "question.rejected", m, reason: "rate" });
       return;
     }
-    if (this.store.questionCount(room.slug) >= MAX_QUESTIONS_PER_SESSION) {
+    if (this.store.questionCount(room.sessionId) >= MAX_QUESTIONS_PER_SESSION) {
       peer.send({ t: "question.rejected", m, reason: "full" });
       return;
     }
     const { id, text, slide } = question;
-    const added = this.store.addQuestion(room.slug, id, text.trim(), slide.h, slide.v, voter);
+    const added = this.store.addQuestion(room.sessionId, id, text.trim(), slide.h, slide.v, voter);
     room.broadcast({ t: "question.add", question: added });
     peer.send({ t: "ack", m });
   }
@@ -281,7 +295,7 @@ export class Rooms {
       peer.send({ t: "question.rejected", m, reason: "rate" });
       return;
     }
-    const question = this.store.setVote(room.slug, id, voter, on);
+    const question = this.store.setVote(room.sessionId, id, voter, on);
     if (question) room.broadcast({ t: "question.update", question });
     peer.send({ t: "ack", m });
   }
@@ -291,7 +305,7 @@ export class Rooms {
   private onPosition(room: Room, peer: Peer, { m, position }: { m: string; position: Position }): void {
     const { h, v, f } = position;
     room.position = { h, v, f };
-    this.store.setPosition(room.slug, room.position);
+    this.store.setPosition(room.sessionId, room.position);
     room.broadcast({ t: "position", position: room.position }, peer);
     peer.send({ t: "ack", m });
   }
@@ -314,40 +328,40 @@ export class Rooms {
   private onStrokeEnd: Mutating<"stroke.end"> = (room, peer, { m, item }) => {
     room.live.delete(item.id);
     peer.strokes.delete(item.id);
-    if (this.store.addItem(room.slug, item)) room.broadcast({ t: "item.add", item }, peer);
+    if (this.store.addItem(room.sessionId, item)) room.broadcast({ t: "item.add", item }, peer);
     peer.send({ t: "ack", m });
   };
 
   private onItemAdd: Mutating<"item.add"> = (room, peer, { m, item }) => {
-    if (this.store.addItem(room.slug, item)) room.broadcast({ t: "item.add", item }, peer);
+    if (this.store.addItem(room.sessionId, item)) room.broadcast({ t: "item.add", item }, peer);
     peer.send({ t: "ack", m });
   };
 
   private onItemRemove: Mutating<"item.remove"> = (room, peer, { m, id }) => {
-    if (this.store.removeItem(room.slug, id)) room.broadcast({ t: "item.remove", id }, peer);
+    if (this.store.removeItem(room.sessionId, id)) room.broadcast({ t: "item.remove", id }, peer);
     peer.send({ t: "ack", m });
   };
 
   private onItemRestore: Mutating<"item.restore"> = (room, peer, { m, id }) => {
-    const item = this.store.restoreItem(room.slug, id);
+    const item = this.store.restoreItem(room.sessionId, id);
     if (item) room.broadcast({ t: "item.restore", item }, peer);
     peer.send({ t: "ack", m });
   };
 
   private onSlideClear: Mutating<"slide.clear"> = (room, peer, { m, slide, ids }) => {
-    const cleared = this.store.clearItems(room.slug, slide.h, slide.v, ids);
+    const cleared = this.store.clearItems(room.sessionId, slide.h, slide.v, ids);
     if (cleared.length) room.broadcast({ t: "slide.clear", slide, ids: cleared }, peer);
     peer.send({ t: "ack", m });
   };
 
   private onAnswer(room: Room, peer: Peer, { m, id, answered }: { m: string; id: string; answered: boolean }): void {
-    const question = this.store.setAnswered(room.slug, id, answered);
+    const question = this.store.setAnswered(room.sessionId, id, answered);
     if (question) room.broadcast({ t: "question.update", question });
     peer.send({ t: "ack", m });
   }
 
   private onQuestionRemove(room: Room, peer: Peer, { m, id }: { m: string; id: string }): void {
-    if (this.store.removeQuestion(room.slug, id)) room.broadcast({ t: "question.remove", id });
+    if (this.store.removeQuestion(room.sessionId, id)) room.broadcast({ t: "question.remove", id });
     peer.send({ t: "ack", m });
   }
 
@@ -359,16 +373,28 @@ export class Rooms {
 
   // Lifecycle
 
-  counts(slug: string): { viewers: number; presenters: number } {
-    return this.rooms.get(slug)?.counts() ?? { viewers: 0, presenters: 0 };
+  counts(sessionId: string): { viewers: number; presenters: number } {
+    return this.rooms.get(sessionId)?.counts() ?? { viewers: 0, presenters: 0 };
   }
 
-  removed(slug: string): void {
-    const room = this.rooms.get(slug);
+  removed(sessionId: string): void {
+    const room = this.rooms.get(sessionId);
     if (!room) return;
     room.broadcast({ t: "session.removed" });
     for (const peer of room.peers) peer.reject(CLOSE.removed, "session removed");
-    this.rooms.delete(slug);
+    this.rooms.delete(sessionId);
+  }
+
+  /**
+   * The session stopped being what its code shows. Everyone is sent back to the
+   * code, which either shows another session, so they load its deck, or none,
+   * so they wait for one.
+   */
+  ended(sessionId: string): void {
+    const room = this.rooms.get(sessionId);
+    if (!room) return;
+    this.rooms.delete(sessionId);
+    for (const peer of room.peers) peer.reject(CLOSE.idle, "session no longer active");
   }
 
   /** One beat: pings every socket and drops those that missed the last ping. */

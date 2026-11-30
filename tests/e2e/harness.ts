@@ -85,24 +85,39 @@ export class LiveServer {
     return ((await response.json()) as { deck: { id: string } }).deck;
   }
 
-  async createSession(slug: string, deckId: string): Promise<void> {
+  /** Adds a session under the code, made if new. Returns the session's id. */
+  async createSession(slug: string, deckId: string, options: { title?: string; active?: boolean } = {}): Promise<string> {
     const response = await this.request(
       "POST",
       "/api/sessions",
-      JSON.stringify({ slug, deckId, title: slug }),
+      JSON.stringify({ code: slug, deckId, title: options.title ?? slug, active: options.active ?? true }),
       { "Content-Type": "application/json" },
     );
     if (!response.ok) throw new Error(`session: ${response.status} ${await response.text()}`);
+    return ((await response.json()) as { id: string }).id;
   }
 
-  async removeSession(slug: string): Promise<void> {
+  async json<T>(method: string, path: string, body?: unknown): Promise<{ status: number; body: T }> {
     const response = await this.request(
-      "DELETE",
-      `/api/sessions/${slug}`,
-      JSON.stringify({ confirm: slug }),
-      { "Content-Type": "application/json" },
+      method,
+      path,
+      body === undefined ? undefined : JSON.stringify(body),
+      body === undefined ? {} : { "Content-Type": "application/json" },
     );
-    if (!response.ok) throw new Error(`remove: ${response.status}`);
+    const text = await response.text();
+    return { status: response.status, body: (text ? JSON.parse(text) : undefined) as T };
+  }
+
+  /** Removes the session the code shows now. */
+  async removeSession(slug: string): Promise<void> {
+    const { body } = await this.json<{ codes: { slug: string; sessions: { id: string; active: boolean }[] }[] }>(
+      "GET",
+      "/api/state",
+    );
+    const session = body.codes.find((c) => c.slug === slug)?.sessions.find((s) => s.active);
+    if (!session) throw new Error(`no active session on ${slug}`);
+    const { status } = await this.json("DELETE", `/api/sessions/${session.id}`, { confirm: slug });
+    if (status !== 204) throw new Error(`remove: ${status}`);
   }
 }
 

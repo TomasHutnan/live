@@ -87,7 +87,8 @@ export type ServerMessage = { v: number } & (
       items: Item[];
       live: LiveStroke[];
       viewers: number;
-      session: { title: string; state: SessionState };
+      /** A different id from the one a page loaded with means a different deck: reload. */
+      session: { id: string; title: string; state: SessionState };
       questions: Question[];
       screen: Screen;
     }
@@ -152,6 +153,8 @@ export const CLOSE = {
   badToken: 4401,
   forbidden: 4403,
   noSession: 4404,
+  /** The code exists but shows no session now, or stopped showing this one. */
+  idle: 4409,
   removed: 4410,
 } as const;
 

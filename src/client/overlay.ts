@@ -111,10 +111,16 @@ export class Overlay {
     this.svg.setAttribute("data-prevent-swipe", "");
     this.svg.setAttribute("aria-hidden", "true");
     // Inline, because the deck's own rules for svg must not reach this element.
+    // Never takes the pointer, and that never changes: in Firefox on the GPU,
+    // switching this element's pointer-events to none left its ink drawn under
+    // code blocks until something there was painted again. Input goes to the
+    // pen's own layer instead. Its own compositing layer kept a stroke in
+    // progress over a code block visible in Firefox. Not `will-change: transform`,
+    // which keeps the first raster scale and blurs ink once reveal rescales the slide.
     this.svg.style.cssText =
       "position:absolute;left:0;top:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;" +
       "z-index:1000;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none;" +
-      "-webkit-touch-callout:none";
+      "-webkit-touch-callout:none;will-change:opacity";
     this.slides.append(this.svg);
 
     onNavigation(reveal, () => this.refresh());

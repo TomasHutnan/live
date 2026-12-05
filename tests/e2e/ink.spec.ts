@@ -167,6 +167,24 @@ test("ink lands on the same slide coordinates at two viewport sizes", async ({ b
   expect(Math.abs(large.y - small.y)).toBeLessThan(0.003);
 });
 
+test("switching tools never changes whether the ink takes the pointer, and navigate lets clicks through", async ({ browser, server, deckSlug }) => {
+  // Firefox on the GPU drew ink under code blocks after the ink's own
+  // pointer-events changed. Software rendering doesn't show it, so this guards the cause.
+  const { controls } = await pair(browser, server.url, deckSlug);
+  const ink = controls.locator("#live-overlay");
+  const input = controls.locator(".live-ink-input");
+  const events = (l: typeof ink) => l.evaluate((n) => getComputedStyle(n).pointerEvents);
+  for (const name of ["Pen", "Navigate", "Highlighter", "Text", "Eraser", "Navigate"]) {
+    await tool(controls, name);
+    expect(await events(ink)).toBe("none");
+    expect(await events(input)).toBe(name === "Navigate" ? "none" : "auto");
+  }
+  // In navigate, what is under the pointer is the deck, not an ink layer.
+  const box = (await input.boundingBox())!;
+  const hit = await controls.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest("#live-overlay, .live-ink-input") ?? null, [box.x + box.width / 2, box.y + box.height / 2]);
+  expect(hit).toBeNull();
+});
+
 test("pointer mapping holds with a non-zero margin, at several window sizes", async ({ browser, server }) => {
   const html = readFileSync(fixturePath, "utf8");
   expect(html).toContain("margin: 0,");
@@ -426,10 +444,10 @@ test("pen pressure is stored, and touch is ignored once a pen has been seen, exc
   const gesture = (pointerType: string, y: number) =>
     controls.evaluate(
       ([pointerType, y]) => {
-        const svg = document.querySelector("#live-overlay")!;
-        const box = svg.getBoundingClientRect();
+        const layer = document.querySelector(".live-ink-input")!;
+        const box = layer.getBoundingClientRect();
         const fire = (type: string, x: number, pressure: number) =>
-          svg.dispatchEvent(
+          layer.dispatchEvent(
             new PointerEvent(type, {
               bubbles: true,
               cancelable: true,
@@ -440,13 +458,13 @@ test("pen pressure is stored, and touch is ignored once a pen has been seen, exc
               clientY: box.top + (y as number),
             }),
           );
-        const capture = svg.setPointerCapture;
-        svg.setPointerCapture = () => {}; // Synthetic pointers have no capture target.
+        const capture = layer.setPointerCapture;
+        layer.setPointerCapture = () => {}; // Synthetic pointers have no capture target.
         fire("pointerdown", 100, 0.2);
         fire("pointermove", 200, 0.6);
         fire("pointermove", 300, 0.9);
         fire("pointerup", 300, 0);
-        svg.setPointerCapture = capture;
+        layer.setPointerCapture = capture;
       },
       [pointerType, y],
     );

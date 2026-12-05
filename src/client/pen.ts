@@ -20,6 +20,12 @@ const roundTo = (value: number, decimals: number) => {
 
 /** Everything a pen, finger or mouse does on the overlay. */
 export class Pen {
+  /**
+   * Takes the pointer for the drawing tools and lets it through to the deck for
+   * navigate. A layer of its own over the ink, because toggling pointer-events
+   * on the ink itself breaks how Firefox paints it (see Overlay).
+   */
+  private readonly input = document.createElement("div");
   private activePointer?: number;
   private penSeen = false;
   private stroke?: StrokeItem;
@@ -33,15 +39,25 @@ export class Pen {
     private readonly connection: Connection,
     private readonly settings: PenSettings,
   ) {
-    const { svg } = overlay;
-    svg.addEventListener("pointerdown", (e) => this.onDown(e));
-    svg.addEventListener("pointermove", (e) => this.onMove(e));
-    svg.addEventListener("pointerup", (e) => this.onUp(e));
-    svg.addEventListener("pointercancel", (e) => this.onUp(e));
+    const { input } = this;
+    input.className = "live-ink-input";
+    input.setAttribute("data-prevent-swipe", "");
+    input.setAttribute("aria-hidden", "true");
+    // Inline, because the deck's own rules for div must not reach this element.
+    // After the ink and level with it, so it is on top; the text editor is above both.
+    input.style.cssText =
+      "position:absolute;left:0;top:0;width:100%;height:100%;margin:0;padding:0;border:0;background:none;" +
+      "z-index:1000;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none;" +
+      "-webkit-touch-callout:none";
+    overlay.svg.after(input);
+    input.addEventListener("pointerdown", (e) => this.onDown(e));
+    input.addEventListener("pointermove", (e) => this.onMove(e));
+    input.addEventListener("pointerup", (e) => this.onUp(e));
+    input.addEventListener("pointercancel", (e) => this.onUp(e));
     // The deck must never see these while a tool is active, or a click or a
     // swipe on the ink would advance it. Keyboard events don't pass through here.
     for (const type of ["mousedown", "mouseup", "click", "dblclick", "touchstart", "touchmove", "touchend"]) {
-      svg.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+      input.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
     }
   }
 
@@ -53,7 +69,7 @@ export class Pen {
   /** Reflects the current tool on the overlay. */
   sync(): void {
     const { tool } = this.settings;
-    const { style } = this.overlay.svg;
+    const { style } = this.input;
     style.pointerEvents = tool === "navigate" ? "none" : "auto";
     style.cursor = tool === "text" ? "text" : tool === "eraser" ? "cell" : "crosshair";
     if (tool !== "text") this.commitEditor();
@@ -71,7 +87,7 @@ export class Pen {
     e.preventDefault();
     if (this.ignores(e) || this.activePointer !== undefined || e.button > 0) return;
     this.activePointer = e.pointerId;
-    this.overlay.svg.setPointerCapture(e.pointerId);
+    this.input.setPointerCapture(e.pointerId);
     const { tool } = this.settings;
     if (tool === "pen" || tool === "highlighter") this.begin(e, tool);
     else if (tool === "eraser") this.eraseAt(e);
@@ -171,7 +187,7 @@ export class Pen {
     editor.style.top = `${(y / this.overlay.height) * 100}%`;
     editor.style.fontSize = `${size}px`;
     editor.style.color = color;
-    this.overlay.svg.after(editor);
+    this.input.after(editor);
     this.editor = editor;
 
     const place = { h, v, step: f, x: Math.round(x), y: Math.round(y), size, color };

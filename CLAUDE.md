@@ -12,13 +12,17 @@ backup and the protocol in more detail.
 
 Keep this section short and true. `/live-start handoff` updates it.
 
-- Built, pushed to `origin/main`, and running on the VPS from `ghcr.io/tomashutnan/live:latest`, with
-  PDF decks, codes with many sessions, freeze, controls full screen and strip thumbnails (PRs #2-#7).
+- Built and pushed to `origin/main` through `11323dc`: PDF decks, codes with many sessions, freeze,
+  controls full screen, strip thumbnails, a join card the presenter can drag and hide, and ink that
+  stays above code blocks in Firefox. Whether the VPS has pulled the last two commits is unchecked.
 - Controls work in Safari on a real iPad. Open issue: in full screen, Safari's own close (×) button sits
   over the top-left of the toolbar, on the pointer and pen tools. Both are still clickable, barely.
+- Unverified on the iPad: the ink fix (pen input now goes through `.live-ink-input`) and dragging the
+  join card. Both pass in WebKit e2e.
 - VPS: caddy-docker-proxy and homepage, both label-driven, on the external `web` network. Data in
   `/home/deploy/data/live`, owned by uid 1000.
-- `deck.spec` "rejects an upload over 50 MB" is flaky in the full parallel run (422 instead of 413).
+- Flaky: `deck.spec` "rejects an upload over 50 MB" in the full parallel run (422 instead of 413), and
+  `ink.spec` "pointer mapping holds…" in WebKit (2 of 6, ~20 px), which only runs in Chromium normally.
 - Untested: thumbnail memory with a long PDF on an iPad, pen feel on a real tablet, a real phone,
   40 real browsers on Wi-Fi, and scanning the join code from the back of a real room.
 
@@ -131,6 +135,9 @@ docker run --rm --network host --ipc=host -v "$PWD":/work -w /work -e LIVE_E2E_W
 - Keep `keepSlideView()`: below 435 px reveal switches to scroll view, which breaks phones in portrait
   and the preview frame.
 - Keep `etagMatches`: Caddy's `encode` adds `-zstd` to ETags.
+- The ink SVG (`#live-overlay`) always has `pointer-events: none`, and nothing may toggle it. The pen
+  takes input through its own `.live-ink-input` layer. Toggling it on the ink made GPU Firefox draw
+  ink under code blocks until a repaint.
 - Credentials that already passed stay exempt from the login lockout, because a university shares one IP.
 
 ## Caveats
@@ -152,6 +159,10 @@ docker run --rm --network host --ipc=host -v "$PWD":/work -w /work -e LIVE_E2E_W
 - One-off `ws` scripts need `process.exit()`: a refused socket keeps node alive and blocks later steps.
 - Tool limits here: no `script`, no `sqlite3`. `gh` is installed and logged in. Use Python's `pty`
   to test prompts.
+- Rendering bugs that only show on the owner's GPU (Firefox 161) don't appear in headless runs or in
+  Playwright screenshots, which force a fresh render. Drive `/usr/bin/firefox` (`channel: "moz-firefox"`)
+  in a hidden `dbus-run-session kwin_wayland --virtual` and capture with `spectacle`. Never open
+  browser windows on the owner's screen.
 - The WebKit project only matches `webkit` and `pdf` specs. To run another spec in WebKit, use a
   throwaway config with its own `testMatch` and delete it afterwards.
 - `git push` is the only trigger for publishing: the workflow tests, then pushes `latest`. The VPS picks

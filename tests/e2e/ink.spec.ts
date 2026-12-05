@@ -175,6 +175,9 @@ test("pointer mapping holds with a non-zero margin, at several window sizes", as
   await server.createSession(slug, deck.id);
 
   const { controls } = await pair(browser, server.url, slug);
+  // Past the first slide, where the join card would take the pen.
+  await controls.keyboard.press("ArrowRight");
+  await expect(controls.locator(".live-join")).toBeHidden();
   await tool(controls, "Pen");
   for (const [width, height] of [[1280, 800], [1000, 900], [1800, 700]] as const) {
     await controls.setViewportSize({ width, height });

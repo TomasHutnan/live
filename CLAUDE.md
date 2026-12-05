@@ -12,12 +12,15 @@ backup and the protocol in more detail.
 
 Keep this section short and true. `/live-start handoff` updates it.
 
-- Built, pushed to `origin/main`, and running on the VPS from `ghcr.io/tomashutnan/live:latest`.
+- Built, pushed to `origin/main`, and running on the VPS from `ghcr.io/tomashutnan/live:latest`, with
+  PDF decks, codes with many sessions, freeze, controls full screen and strip thumbnails (PRs #2-#7).
+- Controls work in Safari on a real iPad. Open issue: in full screen, Safari's own close (×) button sits
+  over the top-left of the toolbar, on the pointer and pen tools. Both are still clickable, barely.
 - VPS: caddy-docker-proxy and homepage, both label-driven, on the external `web` network. Data in
   `/home/deploy/data/live`, owned by uid 1000.
 - `deck.spec` "rejects an upload over 50 MB" is flaky in the full parallel run (422 instead of 413).
-- Untested: pen feel on a real tablet, a real iPad or phone, 40 real browsers on Wi-Fi, and scanning the
-  join code from the back of a real room.
+- Untested: thumbnail memory with a long PDF on an iPad, pen feel on a real tablet, a real phone,
+  40 real browsers on Wi-Fi, and scanning the join code from the back of a real room.
 
 ## Rules from the owner
 
@@ -149,5 +152,7 @@ docker run --rm --network host --ipc=host -v "$PWD":/work -w /work -e LIVE_E2E_W
 - One-off `ws` scripts need `process.exit()`: a refused socket keeps node alive and blocks later steps.
 - Tool limits here: no `script`, no `sqlite3`. `gh` is installed and logged in. Use Python's `pty`
   to test prompts.
+- The WebKit project only matches `webkit` and `pdf` specs. To run another spec in WebKit, use a
+  throwaway config with its own `testMatch` and delete it afterwards.
 - `git push` is the only trigger for publishing: the workflow tests, then pushes `latest`. The VPS picks
   it up with `docker compose pull && docker compose up -d`.

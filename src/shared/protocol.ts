@@ -78,6 +78,16 @@ export type SessionState = "active";
 /** What the presenter has put over the deck, for everyone. Only one at a time. */
 export type Screen = "join" | "questions" | null;
 
+/**
+ * The small join card on the first slide. `x` and `y` run from 0 to 1 across the
+ * room the card has to move in, so it stays whole on any screen. No place means
+ * the default, at the right edge.
+ */
+export interface JoinCard {
+  hidden: boolean;
+  place: { x: number; y: number } | null;
+}
+
 // Server to client.
 export type ServerMessage = { v: number } & (
   | {
@@ -91,6 +101,7 @@ export type ServerMessage = { v: number } & (
       session: { id: string; title: string; state: SessionState };
       questions: Question[];
       screen: Screen;
+      card: JoinCard;
     }
   | { t: "position"; position: Position }
   | { t: "stroke.start"; stroke: Omit<LiveStroke, "points"> }
@@ -104,6 +115,7 @@ export type ServerMessage = { v: number } & (
   | { t: "question.remove"; id: string }
   | { t: "question.rejected"; m: string; reason: "rate" | "full" }
   | { t: "screen"; screen: Screen }
+  | { t: "card"; card: JoinCard }
   | { t: "presence"; viewers: number; presenters: number }
   | { t: "session.removed" }
   | { t: "ack"; m: string }
@@ -125,6 +137,7 @@ export type PresenterMessage =
   | { t: "question.answer"; m: string; id: string; answered: boolean }
   | { t: "question.remove"; m: string; id: string }
   | { t: "screen"; m: string; screen: Screen }
+  | { t: "card"; m: string; card: JoinCard }
   | Mutation;
 
 export type ViewerQuestionMessage =
@@ -145,6 +158,7 @@ export const PRESENTER_TYPES: ReadonlySet<string> = new Set([
   "question.answer",
   "question.remove",
   "screen",
+  "card",
 ]);
 
 // Close codes.
@@ -215,6 +229,12 @@ export function isItem(x: unknown): x is Item {
 
 const isSlide = (x: unknown) => isObject(x) && isIndex(x.h) && isIndex(x.v);
 
+const isFraction = (x: unknown) => typeof x === "number" && x >= 0 && x <= 1;
+const isJoinCard = (x: unknown) =>
+  isObject(x) &&
+  typeof x.hidden === "boolean" &&
+  (x.place === null || (isObject(x.place) && isFraction(x.place.x) && isFraction(x.place.y)));
+
 const isMsgId = (x: unknown) => typeof x === "string" && x.length > 0 && x.length <= 64;
 
 export const presenterValidators: Record<PresenterMessage["t"], (m: Record<string, unknown>) => boolean> = {
@@ -230,6 +250,7 @@ export const presenterValidators: Record<PresenterMessage["t"], (m: Record<strin
   "question.answer": (m) => isMsgId(m.m) && isId(m.id) && typeof m.answered === "boolean",
   "question.remove": (m) => isMsgId(m.m) && isId(m.id),
   screen: (m) => isMsgId(m.m) && (m.screen === "join" || m.screen === "questions" || m.screen === null),
+  card: (m) => isMsgId(m.m) && isJoinCard(m.card),
 };
 
 const isQuestionText = (x: unknown) => typeof x === "string" && x.trim().length > 0 && x.length <= MAX_QUESTION_TEXT;

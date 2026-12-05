@@ -178,6 +178,56 @@ test("the join code shows on the first slide and on demand, never on a phone, an
   await expect(join).toBeVisible();
 });
 
+test("the presenter drags the join card off the text and hides it, for everyone", async ({ browser, server, deckSlug }) => {
+  const controls = await (await presenterContext(browser)).newPage();
+  await controls.goto(`${server.url}/controls/${deckSlug}`);
+  await connected(controls);
+  const projector = await (await browser.newContext({ viewport: { width: 1920, height: 1080 } })).newPage();
+  await projector.goto(`${server.url}/${deckSlug}`);
+  await connected(projector);
+
+  const card = controls.locator(".live-join-card");
+  const shown = projector.locator(".live-join-card");
+  await expect(shown).toBeVisible();
+  const start = (await shown.boundingBox())!;
+  expect(start.x).toBeGreaterThan(1920 / 2);
+  const box = (await card.boundingBox())!;
+  await controls.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await controls.mouse.down();
+  await controls.mouse.move(0, 0, { steps: 8 });
+  await controls.mouse.up();
+  // Pushed past the corner, it stops at the margin, whole.
+  await expect.poll(async () => (await shown.boundingBox())!.x).toBeLessThan(1920 * 0.05);
+  const moved = (await shown.boundingBox())!;
+  expect(moved.x).toBeGreaterThan(0);
+  expect(moved.y).toBeGreaterThan(0);
+  await expect(projector.locator(".live-join")).toHaveCount(1);
+
+  // A late viewer and a reloaded presenter see it where it was left.
+  const late = await (await browser.newContext({ viewport: { width: 1920, height: 1080 } })).newPage();
+  await late.goto(`${server.url}/${deckSlug}`);
+  await connected(late);
+  await expect.poll(async () => (await late.locator(".live-join-card").boundingBox())!.x).toBeLessThan(1920 * 0.05);
+  await controls.reload();
+  await connected(controls);
+  await expect.poll(async () => (await card.boundingBox())!.x).toBeLessThan(box.x / 2);
+
+  // Hidden, it goes for the audience and stays faded for the presenter, who can bring it back.
+  await controls.getByRole("button", { name: "Hide join code on this slide" }).click();
+  await expect(shown).toBeHidden();
+  await expect(late.locator(".live-join-card")).toBeHidden();
+  await expect(card).toBeVisible();
+  await expect(controls.locator(".live-join")).toHaveClass(/live-join-off/);
+  // Q still raises the full code, and closing it leaves the card hidden.
+  await controls.keyboard.press("q");
+  await expect(projector.locator(".live-join-full")).toBeVisible();
+  await controls.keyboard.press("q");
+  await expect(shown).toBeHidden();
+  await controls.getByRole("button", { name: "Show join code on this slide" }).click();
+  await expect(shown).toBeVisible();
+  expect((await shown.boundingBox())!.x).toBeLessThan(1920 * 0.05);
+});
+
 test("the code is public, holds the viewer link, and 404s for an unknown session", async ({ server, deckSlug }) => {
   const response = await fetch(`${server.url}/${deckSlug}/qr.svg`);
   expect(response.status).toBe(200);

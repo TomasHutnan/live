@@ -80,11 +80,13 @@ html.live-fullscreen .live-pill, html.live-fullscreen .live-sheet { display: non
   text-align: center;
   color: #111;
 }
+/* --live-join-x and -y run from 0 to 1 across the room left inside a 3% margin,
+   so the card stays whole at any size. Percentages in translate are the card's own. */
 .live-join-card {
   position: absolute;
-  right: 3cqw;
-  top: 50%;
-  transform: translateY(-50%);
+  left: calc(3cqw + var(--live-join-x, 1) * 94cqw);
+  top: calc(3cqh + var(--live-join-y, .5) * 94cqh);
+  transform: translate(calc(var(--live-join-x, 1) * -100%), calc(var(--live-join-y, .5) * -100%));
   width: 43cqh;
   box-sizing: border-box;
   padding: 1.6cqh;
@@ -104,6 +106,38 @@ html.live-fullscreen .live-pill, html.live-fullscreen .live-sheet { display: non
 }
 .live-join-words strong { display: none; font-weight: 600; }
 .live-join-words span { display: block; margin-top: .8cqh; font-size: 2.2cqh; overflow-wrap: anywhere; }
+/* The controls page can move the card and hide it. Hidden, it stays there faded,
+   so the presenter knows where it was, and only its button takes the pointer. */
+.live-join-editable .live-join-card {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.live-join-dragging .live-join-card { cursor: grabbing; box-shadow: 0 .6cqh 3cqh rgb(0 0 0 / .3); }
+.live-join-off .live-join-card { pointer-events: none; cursor: auto; background: rgb(255 255 255 / .3); box-shadow: none; outline: .3cqh dashed #666; }
+.live-join-off img, .live-join-off .live-join-words { opacity: .3; }
+.live-join-full .live-join-card { cursor: auto; }
+.live-join-toggle {
+  position: absolute;
+  /* Top left: the card's default place leaves no room on the right. */
+  top: -1.6cqh;
+  left: -1.6cqh;
+  width: max(4.4cqh, 28px);
+  height: max(4.4cqh, 28px);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #222 no-repeat center / 55% url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E");
+  box-shadow: 0 .2cqh 1cqh rgb(0 0 0 / .3);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.live-join-off .live-join-toggle {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
+}
+.live-join-full .live-join-toggle { display: none; }
 .live-join-full { background: #fff; pointer-events: auto; }
 .live-join-full .live-join-card {
   inset: 0;

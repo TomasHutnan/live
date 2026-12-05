@@ -9,6 +9,7 @@ import {
   PROTOCOL_VERSION,
   type PresenterMessage,
   presenterValidators,
+  type JoinCard,
   type Screen,
   type ServerMessage,
   type ViewerQuestionMessage,
@@ -72,6 +73,8 @@ function withinLimit(recent: number[], now: number, limit: number): boolean {
 class Room {
   /** What is up over the deck. Ends with the room. */
   screen: Screen = null;
+  /** Where the presenter put the first slide's join card, and whether it shows. */
+  card: JoinCard = { hidden: false, place: null };
   readonly peers = new Set<Peer>();
   readonly live = new Map<string, LiveStroke & { owner: Peer }>();
 
@@ -138,6 +141,7 @@ export class Rooms {
     "question.answer": (room, peer, m) => this.onAnswer(room, peer, m),
     "question.remove": (room, peer, m) => this.onQuestionRemove(room, peer, m),
     screen: (room, peer, m) => this.onScreen(room, peer, m),
+    card: (room, peer, m) => this.onCard(room, peer, m),
   };
 
   // Tokens. A token is for a code, and lets its holder present whatever the code shows.
@@ -194,6 +198,7 @@ export class Rooms {
       session: { id: room.sessionId, title: room.title, state: "active" },
       questions: this.store.questions(room.sessionId),
       screen: room.screen,
+      card: room.card,
     });
   }
 
@@ -368,6 +373,13 @@ export class Rooms {
   private onScreen(room: Room, peer: Peer, { m, screen }: { m: string; screen: Screen }): void {
     room.screen = screen;
     room.broadcast({ t: "screen", screen }, peer);
+    peer.send({ t: "ack", m });
+  }
+
+  private onCard(room: Room, peer: Peer, { m, card }: { m: string; card: JoinCard }): void {
+    // Copied field by field, so nothing else a client sends is kept or relayed.
+    room.card = { hidden: card.hidden, place: card.place && { x: card.place.x, y: card.place.y } };
+    room.broadcast({ t: "card", card: room.card }, peer);
     peer.send({ t: "ack", m });
   }
 

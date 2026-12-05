@@ -86,7 +86,7 @@ describe("rooms", () => {
       expect(socket.of("snapshot")[0]?.role).toBe("viewer");
     });
 
-    it.each(["position", "stroke.start", "stroke.points", "stroke.end", "item.add", "item.remove", "item.restore", "slide.clear", "question.answer", "question.remove", "screen"])(
+    it.each(["position", "stroke.start", "stroke.points", "stroke.end", "item.add", "item.remove", "item.restore", "slide.clear", "question.answer", "question.remove", "screen", "card"])(
       "disconnects a viewer sending %s and changes nothing",
       (t) => {
         const { socket, peer } = connect();
@@ -466,6 +466,34 @@ describe("rooms", () => {
     it("rejects an unknown screen", () => {
       const p = presenter();
       send(p.peer, { t: "screen", m: "1", screen: "poll" });
+      expect(p.socket.closed).toBe(CLOSE.invalid);
+    });
+  });
+
+  describe("join card", () => {
+    it("starts in place and showing, then reaches everyone else, late joiners and a reconnected presenter", () => {
+      const a = connect();
+      expect(a.socket.of("snapshot")[0]?.card).toEqual({ hidden: false, place: null });
+      const p = presenter();
+      const card = { hidden: true, place: { x: 0.25, y: 0 } };
+      send(p.peer, { t: "card", m: "1", card: { ...card, extra: "dropped" } });
+      expect(a.socket.of("card")[0]?.card).toEqual(card);
+      expect(p.socket.of("card")).toEqual([]);
+      expect(p.socket.of("ack").map((m) => m.m)).toEqual(["1"]);
+      expect(connect().socket.of("snapshot")[0]?.card).toEqual(card);
+      rooms.leave(p.peer);
+      expect(presenter().socket.of("snapshot").at(-1)?.card).toEqual(card);
+    });
+
+    it.each([
+      { hidden: "no", place: null },
+      { hidden: false, place: { x: 1.5, y: 0 } },
+      { hidden: false, place: { x: 0.5 } },
+      { hidden: false },
+      null,
+    ])("rejects %j", (card) => {
+      const p = presenter();
+      send(p.peer, { t: "card", m: "1", card });
       expect(p.socket.closed).toBe(CLOSE.invalid);
     });
   });

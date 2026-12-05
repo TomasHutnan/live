@@ -108,7 +108,7 @@ export function startControls(reveal: RevealApi, slug: string): void {
   const ink = new Ink(overlay, connection);
   const pen = new Pen(overlay, ink, connection, settings);
   const questions = new Questions(connection, slug);
-  const join = new JoinCode(reveal, slug, audienceText().join);
+  const join = new JoinCode(reveal, slug, audienceText().join, (card) => questions.send({ t: "card", card }));
   const wall = questionScreen(reveal);
 
   // Toolbar
@@ -488,6 +488,8 @@ export function startControls(reveal: RevealApi, slug: string): void {
         ink.onSnapshot(message.items, message.live, pen.drawingId);
         questions.onSnapshot(message.questions);
         showScreen(message.screen);
+        // A move of the card the server hasn't confirmed goes out again, and wins.
+        if (!questions.pending("card")) join.placement = message.card;
         // A move the server never confirmed, made during a drop, goes out now.
         // Otherwise the server decides.
         // While frozen, that move is where the audience was left, never where this tab is.
@@ -506,6 +508,9 @@ export function startControls(reveal: RevealApi, slug: string): void {
         break;
       case "screen":
         showScreen(message.screen);
+        break;
+      case "card":
+        join.placement = message.card;
         break;
       case "presence":
         viewers.textContent = `${message.viewers} viewer${message.viewers === 1 ? "" : "s"}`;

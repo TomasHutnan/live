@@ -252,6 +252,7 @@ export function startViewer(reveal: RevealApi, slug: string): void {
         overlay.setLive(message.live);
         questions.onSnapshot(message.questions);
         showScreen(message.screen);
+        join.placement = message.card;
         follow();
         break;
       case "position":
@@ -260,6 +261,9 @@ export function startViewer(reveal: RevealApi, slug: string): void {
         break;
       case "screen":
         showScreen(message.screen);
+        break;
+      case "card":
+        join.placement = message.card;
         break;
       case "session.removed":
         over.textContent = text.over;

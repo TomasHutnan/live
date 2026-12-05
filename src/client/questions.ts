@@ -5,7 +5,7 @@ import { QUESTION_SCREEN_ROWS } from "./tuning.ts";
 
 type Sendable =
   | ViewerQuestionMessage
-  | Extract<PresenterMessage, { t: "question.answer" | "question.remove" | "screen" }>;
+  | Extract<PresenterMessage, { t: "question.answer" | "question.remove" | "screen" | "card" }>;
 type Draft<M> = M extends unknown ? Omit<M, "m"> : never;
 
 export type Rejected = Extract<ServerMessage, { t: "question.rejected" }>["reason"];
@@ -76,6 +76,12 @@ export class Questions {
 
   hasVoted(id: string): boolean {
     return this.voted.has(id);
+  }
+
+  /** Whether a message of this type still waits for its `ack`. */
+  pending(t: Sendable["t"]): boolean {
+    for (const message of this.outbox.values()) if (message.t === t) return true;
+    return false;
   }
 
   send(draft: Draft<Sendable>): void {
